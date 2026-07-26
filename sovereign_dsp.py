@@ -200,7 +200,7 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════
-# Dynamic BASE_DIR resolution to protect open-source usability and local default routes
+# Dynamic BASE_DIR resolution to protect open-source usability
 env_base_dir = os.environ.get("SOVEREIGN_DSP_BASE") or os.environ.get("BASE_DIR")
 if env_base_dir:
     BASE_DIR = env_base_dir
@@ -1938,14 +1938,22 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     _brill_shelf_db = float(style.get("brilliance_shelf_db", 0.0))
     _peak_8k5_db = float(style.get("peak_8k5_db", 2.0))
     _peak_850_db = float(style.get("peak_850_db", 0.0))
+    _peak_1k15_db = float(style.get("peak_1k15_db", 0.0))
     _peak_1k2_db = float(style.get("peak_1k2_db", 0.0))
     _peak_1250_db = float(style.get("peak_1250_db", 0.0))
     _peak_1425_db = float(style.get("peak_1425_db", 0.0))
+    _peak_1k5_db = float(style.get("peak_1k5_db", 0.0))
+    _peak_1k575_db = float(style.get("peak_1k575_db", 0.0))
+    _peak_1k875_db = float(style.get("peak_1k875_db", 0.0))
     y_sum = Pedalboard([
             PeakFilter(cutoff_frequency_hz=850.0, gain_db=_peak_850_db, q=1.2),
+            PeakFilter(cutoff_frequency_hz=1150.0, gain_db=_peak_1k15_db, q=2.0),
             PeakFilter(cutoff_frequency_hz=1200.0, gain_db=_peak_1k2_db, q=1.0),
             PeakFilter(cutoff_frequency_hz=1250.0, gain_db=_peak_1250_db, q=2.5),
             PeakFilter(cutoff_frequency_hz=1425.0, gain_db=_peak_1425_db, q=2.5),
+            PeakFilter(cutoff_frequency_hz=1500.0, gain_db=_peak_1k5_db, q=2.0),
+            PeakFilter(cutoff_frequency_hz=1575.0, gain_db=_peak_1k575_db, q=2.5),
+            PeakFilter(cutoff_frequency_hz=1875.0, gain_db=_peak_1k875_db, q=2.0),
             HighShelfFilter(cutoff_frequency_hz=1000, gain_db=style.get("master_shelf_gain_db", 0.0)),
             HighShelfFilter(cutoff_frequency_hz=6000.0, gain_db=_pres_shelf_db),
             PeakFilter(cutoff_frequency_hz=8500.0, gain_db=_peak_8k5_db, q=1.2),
@@ -2610,10 +2618,10 @@ def get_track_style_overrides(raw_source_path):
         track_key = "Track 1"
 
     styles = {
-        "Track 1": {"name": "ZERO", "genre": "Tech / Uplifting Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 4.5, "presence_shelf_db": 3.0, "brilliance_shelf_db": 2.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "true_peak_cap_db": 0.69, "spatial_target": 0.436, "hard_clip_db": -0.8, "phase_mode": "multiband", "haas_mode": "ms", "haas_band_hz": [6000, None], "master_shelf_gain_db": 0.0, "generation_hpf_hz": 15000.0, "hf_tilt_db": 3.0, "tape_drive": 1.35, "deshimmer_thr_db": 18.0, "ms_mid_lift_db": 2.0},
+        "Track 1": {"name": "ZERO", "genre": "Tech / Uplifting Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 4.5, "presence_shelf_db": 3.0, "brilliance_shelf_db": 2.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "true_peak_cap_db": 0.69, "spatial_target": 0.436, "hard_clip_db": -0.8, "phase_mode": "multiband", "master_shelf_gain_db": 0.0, "generation_hpf_hz": 15000.0, "hf_tilt_db": 3.0, "tape_drive": 1.35, "deshimmer_thr_db": 18.0, "ms_mid_lift_db": 2.0},
         "Track 2": {"name": "SIGNAL", "genre": "Orchestral Tech Trance", "tempo_bpm": 138, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "peak_850_db": 3.5, "peak_1250_db": 2.5, "peak_1425_db": 3.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 3": {"name": "GRAVITY", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "presence_shelf_db": 1.0, "brilliance_shelf_db": 0.5, "peak_850_db": 2.5, "peak_1k2_db": 1.5, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69, "ms_mid_lift_db": 2.0, "haas_mode": "ms", "haas_band_hz": [8000, None], "tape_drive": 1.35},
-        "Track 4": {"name": "TERRA", "genre": "Afro-Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
+        "Track 3": {"name": "GRAVITY", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 3.0, "presence_shelf_db": 2.0, "brilliance_shelf_db": 1.5, "peak_850_db": 2.5, "peak_1k15_db": 4.5, "peak_1k2_db": 1.5, "peak_1k5_db": 4.5, "peak_1k575_db": 3.0, "peak_1k875_db": 4.5, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69, "ms_mid_lift_db": 0.0, "tape_drive": 1.35},
+        "Track 4": {"name": "TERRA", "genre": "Afro-Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 3.0, "presence_shelf_db": 2.0, "brilliance_shelf_db": 1.5, "tape_drive": 1.35, "haas_mode": "off", "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
         "Track 5": {"name": "CIPHER", "genre": "Downtempo / Psybient / IDM", "tempo_bpm": 110, "target_lufs": -12.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "true_peak_cap_db": -0.3},
         "Track 6": {"name": "NEON", "genre": "Tech / Glitch Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
         "Track 7": {"name": "DAWN", "genre": "Big Room / Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
@@ -2645,11 +2653,6 @@ def get_track_style_overrides(raw_source_path):
 # ═════════════════════════════════════════════════
 
 def process():
-    # Auto-create directories under BASE_DIR if they don't exist
-    os.makedirs(os.path.join(BASE_DIR, "01_RAWS"), exist_ok=True)
-    os.makedirs(os.path.join(BASE_DIR, "02_MASTERS"), exist_ok=True)
-    os.makedirs(os.path.join(BASE_DIR, "03_DIAGNOSTICS"), exist_ok=True)
-
     style = get_track_style_overrides(RAW_SOURCE)
     
     print(f" [+] Genre Adaptation | Detected {style['track_key']} ({style['name']}) -> Genre: {style['genre']}")
@@ -2790,24 +2793,24 @@ def process():
             S_hf = signal.sosfiltfilt(sos_hf_shelf, S_result)
             S_result = S_result + (10 ** (1.5 / 20.0) - 1.0) * S_hf
 
-            # D: Dynamic 2D Spatial Target Solver (1k-6k Mid-Side Lift)
+            # D: Dynamic 2D Spatial Target Solver (600-6k Mid-Side Lift)
             ms_mid_lift_db = float(style.get("ms_mid_lift_db", 0.0))
             if ms_mid_lift_db == 0.0 and style.get("auto_2d_solver", True):
-                sos_solve = signal.butter(2, [1000, 6000], 'bandpass', fs=SR, output='sos')
+                sos_solve = signal.butter(2, [600, 6000], 'bandpass', fs=SR, output='sos')
                 m_solve = signal.sosfiltfilt(sos_solve, M)
                 s_solve = signal.sosfiltfilt(sos_solve, S_result)
                 cur_ratio = np.sqrt(np.mean(s_solve**2) + 1e-12) / np.sqrt(np.mean(m_solve**2) + 1e-12)
                 target_ratio = 0.60
                 if cur_ratio < target_ratio and cur_ratio > 0.10:
                     calc_lift = 20 * np.log10(target_ratio / cur_ratio)
-                    ms_mid_lift_db = float(np.clip(calc_lift, 0.0, 3.0))
-                    print(f" [+] Dynamic 2D Solver | Mid Spatial Ratio {cur_ratio:.3f} -> Auto Side Lift: +{ms_mid_lift_db:.2f} dB (1k-6k)")
+                    ms_mid_lift_db = float(np.clip(calc_lift, 0.0, 4.0))
+                    print(f" [+] Dynamic 2D Solver | Mid Spatial Ratio {cur_ratio:.3f} -> Auto Side Lift: +{ms_mid_lift_db:.2f} dB (600-6k)")
 
             if ms_mid_lift_db != 0.0:
-                sos_mid_side = signal.butter(2, [1000, 6000], 'bandpass', fs=SR, output='sos')
+                sos_mid_side = signal.butter(2, [600, 6000], 'bandpass', fs=SR, output='sos')
                 S_mid_band = signal.sosfiltfilt(sos_mid_side, S_result)
                 S_result = S_result + (10 ** (ms_mid_lift_db / 20.0) - 1.0) * S_mid_band
-                print(f" [+] M/S Mid Lift | +{ms_mid_lift_db:.1f}dB Side channel 1k-6k bandpass (2D spatial match)")
+                print(f" [+] M/S Mid Lift | +{ms_mid_lift_db:.1f}dB Side channel 600-6k bandpass (2D spatial match)")
 
             # E: Side-Channel Dynamic De-Harshing (6k-12k) — protects ride cymbals & hi-hats on headphones
             deharsh_thr_db = float(style.get("side_deharsh_thr_db", -24.0))
