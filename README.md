@@ -81,7 +81,8 @@ graph TD
 git clone https://github.com/G3need/Sovereign-DSP.git
 cd Sovereign-DSP
 
-pip install pyloudnorm pedalboard librosa soundfile torch scipy
+# Install core dependencies via requirements.txt
+pip install -r requirements.txt
 ```
 
 ### 2. Verify Pipeline Compilation

@@ -1,0 +1,9 @@
+pyloudnorm
+pedalboard
+librosa
+soundfile
+torch
+scipy
+numpy
+essentia
+matplotlib
