@@ -200,12 +200,22 @@ except ImportError:
 # ═══════════════════════════════════════════════════════════
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════
-if sys.platform.startswith("win"):
-    BASE_DIR = "G:/My Drive/GENEED/01_PROJECT_DRACONIS_ALBUM"
+# Dynamic BASE_DIR resolution to protect open-source usability and local default routes
+env_base_dir = os.environ.get("SOVEREIGN_DSP_BASE") or os.environ.get("BASE_DIR")
+if env_base_dir:
+    BASE_DIR = env_base_dir
+elif sys.platform.startswith("win"):
+    win_drive = "G:/My Drive/GENEED/01_PROJECT_DRACONIS_ALBUM"
+    BASE_DIR = win_drive if os.path.isdir(win_drive) else "."
 else:
     _drive_path = "/content/drive/MyDrive/GENEED/01_PROJECT_DRACONIS_ALBUM"
     _local_path = "/content/GENEED/01_PROJECT_DRACONIS_ALBUM"
-    BASE_DIR = _drive_path if os.path.isdir(_drive_path) else _local_path
+    if os.path.isdir(_drive_path):
+        BASE_DIR = _drive_path
+    elif os.path.isdir(_local_path):
+        BASE_DIR = _local_path
+    else:
+        BASE_DIR = "."
 
 SR                                   = 48000
 PRE_LUFS                             = -14.0
@@ -2635,6 +2645,11 @@ def get_track_style_overrides(raw_source_path):
 # ═════════════════════════════════════════════════
 
 def process():
+    # Auto-create directories under BASE_DIR if they don't exist
+    os.makedirs(os.path.join(BASE_DIR, "01_RAWS"), exist_ok=True)
+    os.makedirs(os.path.join(BASE_DIR, "02_MASTERS"), exist_ok=True)
+    os.makedirs(os.path.join(BASE_DIR, "03_DIAGNOSTICS"), exist_ok=True)
+
     style = get_track_style_overrides(RAW_SOURCE)
     
     print(f" [+] Genre Adaptation | Detected {style['track_key']} ({style['name']}) -> Genre: {style['genre']}")
