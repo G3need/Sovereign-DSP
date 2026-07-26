@@ -1,0 +1,32 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Audio Files & Renders (Keep repo lightweight)
+*.wav
+*.flac
+*.ogg
+*.mp3
+*.m4a
+01_RAWS/
+02_MASTERS/
+03_DIAGNOSTICS/
+
+# Environment files and secrets
+.env
+.env.*
+swarm_keys.txt
+*.log
+
+# IDE & Editor files
+.vscode/
+.idea/
+.kilo/
+.telecode/
+
+# Virtual environments
+.venv*/
+env/
+venv/
