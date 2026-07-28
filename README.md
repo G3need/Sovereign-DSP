@@ -1,7 +1,8 @@
-<h1 align="center">🎛️ Sovereign-DSP: Autonomous Audio Mastering Suite</h1>
+<h1 align="center">🎛️ Sovereign-DSP: Autonomous Raw-to-Master Processing Suite</h1>
 
 <p align="center">
-  <b>High-Precision Phase-Linear Audio Processing, Multiband M/S Correlation, and Perceptual Loudness Engine</b>
+  <b>High-Precision Phase-Linear Audio Processing, Multiband M/S Correlation & Perceptual Loudness Engine</b><br>
+  <i>Powered by the AI2Grammy Mastering Core</i>
 </p>
 
 <p align="center">
