@@ -3566,28 +3566,101 @@ def generate_xray_profile(y_raw, sr, label="analysis"):
 
 
 def _sanitize_metadata(file_path):
-    """Strip/replace metadata fields that can identify Suno/AI generation."""
+    """Strip/replace metadata fields that can identify Suno/AI generation.
+    Supports FLAC, OGG, MP3 (ID3v2/v1), and WAV (RIFF LIST INFO / embedded id3).
+    """
+    if not os.path.exists(file_path):
+        return
     ext = os.path.splitext(file_path)[1].lower()
-    if ext == '.flac':
-        audio = FLAC(file_path)
-        audio.delete()
-        audio['title'] = 'Mastered'
-        audio['album'] = 'AI2Grammy'
-        audio['artist'] = 'Ahmed'
-        audio['albumartist'] = 'Ahmed'
-        audio['date'] = '2026'
-        audio['comment'] = 'Processed with AI2Grammy Sovereign Breathe mastering engine'
-        audio.save()
-    elif ext == '.ogg':
-        audio = OggVorbis(file_path)
-        audio.delete()
-        audio['title'] = 'Mastered'
-        audio['album'] = 'AI2Grammy'
-        audio['artist'] = 'Ahmed'
-        audio['albumartist'] = 'Ahmed'
-        audio['date'] = '2026'
-        audio['comment'] = 'Processed with AI2Grammy Sovereign Breathe mastering engine'
-        audio.save()
+    
+    # 1. FLAC / OGG via mutagen
+    if ext == '.flac' and MUTAGEN_AVAILABLE:
+        try:
+            audio = FLAC(file_path)
+            audio.delete()
+            audio['title'] = 'Mastered'
+            audio['album'] = 'AI2Grammy'
+            audio['artist'] = 'Ahmed'
+            audio['albumartist'] = 'Ahmed'
+            audio['date'] = '2026'
+            audio['comment'] = 'Processed with AI2Grammy Sovereign Breathe mastering engine'
+            audio.save()
+        except Exception as e:
+            print(f" [!] FLAC metadata sanitize note: {e}")
+    elif ext == '.ogg' and MUTAGEN_AVAILABLE:
+        try:
+            audio = OggVorbis(file_path)
+            audio.delete()
+            audio['title'] = 'Mastered'
+            audio['album'] = 'AI2Grammy'
+            audio['artist'] = 'Ahmed'
+            audio['albumartist'] = 'Ahmed'
+            audio['date'] = '2026'
+            audio['comment'] = 'Processed with AI2Grammy Sovereign Breathe mastering engine'
+            audio.save()
+        except Exception as e:
+            print(f" [!] OGG metadata sanitize note: {e}")
+
+    # 2. MP3 (ID3v2 + ID3v1 strip via mutagen with stdlib fallback)
+    elif ext == '.mp3':
+        sanitized = False
+        if MUTAGEN_AVAILABLE:
+            try:
+                from mutagen.mp3 import MP3
+                from mutagen.id3 import ID3
+                audio = MP3(file_path, ID3=ID3)
+                audio.delete()
+                audio.save()
+                sanitized = True
+            except Exception:
+                sanitized = False
+        if not sanitized:
+            try:
+                with open(file_path, 'rb') as f:
+                    data = f.read()
+                # Strip ID3v2 header
+                if len(data) >= 10 and data[:3] == b"ID3":
+                    tag_size = ((data[6] & 0x7F) << 21) | ((data[7] & 0x7F) << 14) | ((data[8] & 0x7F) << 7) | (data[9] & 0x7F)
+                    total = 10 + tag_size
+                    if total <= len(data):
+                        data = data[total:]
+                # Strip ID3v1 trailer
+                if len(data) >= 128 and data[-128:-125] == b"TAG":
+                    data = data[:-128]
+                with open(file_path, 'wb') as f:
+                    f.write(data)
+            except Exception as e:
+                print(f" [!] MP3 metadata sanitize note: {e}")
+
+    # 3. WAV (RIFF LIST INFO + id3 chunk strip via binary struct parser)
+    elif ext == '.wav':
+        try:
+            with open(file_path, 'rb') as f:
+                data = f.read()
+            if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+                import struct
+                out = bytearray(data[:12])
+                pos = 12
+                while pos + 8 <= len(data):
+                    cid = data[pos : pos + 4]
+                    csize = struct.unpack("<I", data[pos + 4 : pos + 8])[0]
+                    cstart = pos + 8
+                    cend = cstart + csize
+                    if cend > len(data):
+                        out.extend(data[pos:])
+                        break
+                    pad = csize & 1
+                    chunk_total = data[pos : cend + pad]
+                    is_info = cid == b"LIST" and data[cstart:cstart+4] == b"INFO"
+                    is_id3 = cid in (b"id3 ", b"ID3 ")
+                    if not (is_info or is_id3):
+                        out.extend(chunk_total)
+                    pos = cend + pad
+                struct.pack_into("<I", out, 4, len(out) - 8)
+                with open(file_path, 'wb') as f:
+                    f.write(bytes(out))
+        except Exception as e:
+            print(f" [!] WAV metadata sanitize note: {e}")
 
 
 if __name__ == "__main__":
