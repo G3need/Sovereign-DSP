@@ -1,4 +1,4 @@
-<h1 align="center">🎛️ Sovereign-DSP: Autonomous Raw-to-Master Processing Suite</h1>
+<h1 align="center">🎛 Sovereign-DSP: Autonomous Raw-to-Master Processing Suite</h1>
 
 <p align="center">
   <b>High-Precision Phase-Linear Audio Processing, Multiband M/S Correlation & Perceptual Loudness Engine</b><br>
@@ -26,7 +26,7 @@
 
 ---
 
-## 🏗️ Signal Processing Architecture
+## 🏗 Signal Processing Architecture
 
 The engine uses a **Hybrid Modular DSP Pipeline (`sovereign_dsp.py`)**, enforcing strict floating-point determinism and phase alignment across every frequency band.
 
@@ -45,9 +45,9 @@ graph TD
 
 ---
 
-## 🛡️ Core DSP Innovations
+## 🛡 Core DSP Innovations
 
-### 🎛️ I. Multiband Mid/Side Phase Correlation
+### 🎛 I. Multiband Mid/Side Phase Correlation
 * **Mid/Side Decomposition:** Splits raw stereo audio into sum (Mid) and difference (Side) components.
 * **Low-End Mono Lock:** Preserves 100% phase-coherence below 600 Hz to prevent low-end cancellation and club system punch degradation.
 * **High-Frequency Spatialization:** Applies frequency-guarded Haas micro-delays to high frequencies (above 6 kHz) for maximum stereo width without comb-filtering transients.

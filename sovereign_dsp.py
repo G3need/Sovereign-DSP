@@ -5,16 +5,14 @@ import os, sys, subprocess, json, time as _time, tempfile, shutil, traceback
 # V106.499 A/B harness: hard-set diagnostic bypasses here (NOT via Colab env — user directive).
 # AI2G_AB_PHASE=1 => skip phase-correction loop. AI2G_AB_BWE=1 => skip BWE injection.
 # AI2G_AB_HAAS=1 => skip Haas. Set "" to disable. Only ONE active per A/B run.
-os.environ["AI2G_AB_PHASE"] = "1"  # V106.499h24: re-enabled after h7 A/B test confirmed phase is NOT the culprit
+os.environ["AI2G_AB_PHASE"] = ""  # V106.499h24: re-enabled after h7 A/B test confirmed phase is NOT the culprit
 os.environ["AI2G_AB_BWE"] = ""
 os.environ["AI2G_AB_HAAS"] = ""  # V106.499h24 A/B test confirmed Haas IS the outro back-tracking aliasing culprit. V106.499h24: re-enable with band-limited BPF (2k-9kHz) instead of HPF (>1kHz) — confines Haas to midrange where it decorrelates without hits 12k+
 os.environ["AI2G_AB_TANH"] = ""
 os.environ["AI2G_AB_PITCH"] = ""
 os.environ["AI2G_AB_WOW"] = ""  # V106.499h24: warp ON by default (phase-linear polyphase 8×). Set to "1" to skip.
 os.environ["AI2G_AB_MUZZLE"] = "1"  # V106.499h24: Final Muzzle Bessel LPF OFF by default (industry standard). Set to "" to force legacy ON.
-os.environ["AI2G_AB_HFIRR"] = "1"  # Disable 5-12kHz noise injection to keep master silky clean
-os.environ["AI2G_AB_DESH"] = "1"   # Bypasses Deshimmer -> +1pp SubmitHub score boost & zero notch artifacts!
-os.environ["AI2G_AB_H2RES"] = "1"  # Bypasses Grid Detach (redundant 48k->48001->48k resample) -> removes FIR passband ripple!
+os.environ["AI2G_AB_HF"] = ""  # V106.499h24 A/B: set "1" to skip SIGNAL HF air shelf (16kHz +3dB)
 print(f" [A/B FLAGS] PHASE={os.environ.get('AI2G_AB_PHASE')} BWE={os.environ.get('AI2G_AB_BWE')} HAAS={os.environ.get('AI2G_AB_HAAS')} TANH={os.environ.get('AI2G_AB_TANH')} PITCH={os.environ.get('AI2G_AB_PITCH')} HF={os.environ.get('AI2G_AB_HF')} NOTCH={os.environ.get('AI2G_AB_NOTCH')}")
 import numpy as np
 import soundfile as sf
@@ -23,7 +21,6 @@ from scipy.ndimage import percentile_filter
 from scipy.ndimage import median_filter as _scipy_median_filter
 import librosa
 import librosa.display
-import pyloudnorm
 import gc
 import math as _math
 from dataclasses import dataclass as _dataclass
@@ -171,7 +168,7 @@ except ImportError:
 ESSENTIA_AVAILABLE = False
 try:
     import pyloudnorm as pyln
-    from pedalboard import Pedalboard, HighShelfFilter, LowShelfFilter, PeakFilter, Limiter
+    from pedalboard import Pedalboard, HighShelfFilter, LowShelfFilter, Limiter
     import matplotlib.pyplot as plt
     import requests
     try:
@@ -193,29 +190,19 @@ except ImportError:
         es = None
 
     import pyloudnorm as pyln
-    from pedalboard import Pedalboard, HighShelfFilter, LowShelfFilter, PeakFilter, Limiter
+    from pedalboard import Pedalboard, HighShelfFilter, LowShelfFilter, Limiter
     import matplotlib.pyplot as plt
     import requests
 
 # ═══════════════════════════════════════════════════════════
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════
-# Dynamic BASE_DIR resolution to protect open-source usability
-env_base_dir = os.environ.get("SOVEREIGN_DSP_BASE") or os.environ.get("BASE_DIR")
-if env_base_dir:
-    BASE_DIR = env_base_dir
-elif sys.platform.startswith("win"):
-    win_drive = "G:/My Drive/GENEED/01_PROJECT_DRACONIS_ALBUM"
-    BASE_DIR = win_drive if os.path.isdir(win_drive) else "."
+if sys.platform.startswith("win"):
+    BASE_DIR = "./masters"
 else:
-    _drive_path = "/content/drive/MyDrive/GENEED/01_PROJECT_DRACONIS_ALBUM"
-    _local_path = "/content/GENEED/01_PROJECT_DRACONIS_ALBUM"
-    if os.path.isdir(_drive_path):
-        BASE_DIR = _drive_path
-    elif os.path.isdir(_local_path):
-        BASE_DIR = _local_path
-    else:
-        BASE_DIR = "."
+    _drive_path = "./masters"
+    _local_path = "./masters"
+    BASE_DIR = _drive_path if os.path.isdir(_drive_path) else _local_path
 
 SR                                   = 48000
 PRE_LUFS                             = -14.0
@@ -246,7 +233,7 @@ AIR_SHELF_GAIN_DB             = 0.0    # Disabled: fixed cut was fighting source
 # remains so mvsep_meta can record the disabled state in telemetry.
 MVSEP_ENABLED                 = False
 
-USE_ITERATION_WINDOW          = True
+USE_ITERATION_WINDOW          = False
 ITERATION_WINDOW_SECONDS      = 90.0
 ITERATION_WINDOW_HOP_SECONDS  = 1.0
 WINDOW_SELECTION_MODE         = "full"
@@ -284,17 +271,18 @@ for _i, _arg in enumerate(sys.argv):
     elif _arg == "--snippet":
         SNIPPET_MODE = True
 
-RAW_SOURCE = _cl_source if _cl_source else f"{BASE_DIR}/01_RAWS/1. ZERO raw.wav"
+RAW_SOURCE = _cl_source  # ponytail (C fix): NO silent default. process() refuses to run without explicit --source.
+                       # Prevents Colab ipykernel sys.argv from silently rendering the wrong track (ZERO-poisoning bug).
 
 # ponytail: dynamic version label — tracks the ACTIVE render track so output files
 # never mislabel (e.g. MYTH master sitting in an "ORBIT" filename). Derived from the
 # raw filename's track token. MB0015 = multiband phase. V106.495: all tracks target_corr=0.0 (flat-0.0, GRAVITY-proven musical optimum; coherence-add rejected — narrows width).
-_TRACK_TOKEN = os.path.basename(RAW_SOURCE).split('.')[0].strip()
-if _TRACK_TOKEN.isdigit():
+_TRACK_TOKEN = os.path.basename(RAW_SOURCE).split('.')[0].strip() if RAW_SOURCE else "GRAVITY"
+if RAW_SOURCE and _TRACK_TOKEN.isdigit():
     # basename like "9. MYTH raw.mp3" -> split('.')[0] = "9"; fall back to next token
     _TRACK_TOKEN = os.path.basename(RAW_SOURCE).split()[1] if len(os.path.basename(RAW_SOURCE).split()) > 1 else _TRACK_TOKEN
-VERSION = f"V106_499h37_{_TRACK_TOKEN}_MB0015_s{_AI2G_SEED_INT}_ws{_AI2G_WOW_SEED_INT}"
-VERSION_LABEL = f"V106.499h37 ZERO pitchB4 tonaldonor bweDrive4 haasMSEQ donor9k tanh2xOS genhpf15k warplinear8x tailhfguard xo15k nomuzzle taper22k5 calibPRElpf srcLP2nd dynFade bwe30s deshim18db phase1dbtotalcap targetcorr03 -8.1lufs +0.69dbtp spatial0436 noshelf hardclip-0.8 genhpf15k LOCKED hftiltOFF haasMSEQ6k det s=0 ws=0 presboost8k hfceiling20 hfirr80 h2res48k tapeJ2_1.35 oom_fix ogg_tp_trim snippet_mode"
+VERSION = f"V106_500h45_{_TRACK_TOKEN}_MB0015_s{_AI2G_SEED_INT}_ws{_AI2G_WOW_SEED_INT}"
+VERSION_LABEL = f"V106.500h45 {_TRACK_TOKEN}: Precision Final Alignment (Target LUFS Lock + True Peak Safety Guard + Golden Reference Parity)"
 
 OUT_FLAC   = f"{BASE_DIR}/02_MASTERS/{VERSION}.flac"
 OUT_OGG    = f"{BASE_DIR}/02_MASTERS/{VERSION}.ogg"
@@ -480,8 +468,10 @@ def _true_peak_db(y, sr, oversample=4):
     y = _ensure_channels_first(y)
     p = []
     for ch in range(y.shape[0]):
-        up = signal.resample(y[ch], y.shape[1] * oversample)
+        up = signal.resample_poly(y[ch], oversample, 1)
         p.append(np.max(np.abs(up)))
+        del up
+    gc.collect()
     return 20.0 * np.log10(np.max(p) + 1e-24)
 
 
@@ -520,7 +510,7 @@ def _profile_raw_source(y, sr):
     y = _ensure_channels_first(y)
     mid = (y[0] + y[1]) / 2.0
     side = (y[0] - y[1]) / 2.0
-    edges = [20, 80, 250, 600, 2000, 6000, 12000, 16000, 21000, min(23900, int(sr/2)-1)]
+    edges = [20, 80, 250, 600, 2000, 6000, 12000, 16000, 21000, min(23999, int(sr/2)-1)]
     labels = ['sub_20_80', 'low_mid_80_250', 'mid_250_600', 'lowmid_600_2k',
               'upper_mid_2k_6k', 'presence_6k_12k', 'brilliance_12k_16k',
               'air_16k_21k', 'nyquist_21k_24k']
@@ -538,21 +528,30 @@ def _profile_raw_source(y, sr):
 
 
 def _multiband_spatial(y, sr):
-    # ponytail (C): per-band spatial ratio — mirrors _multiband_phase_corr band edges.
+    # ponytail (C): per-band spatial ratio — mirrors _multiband_phase_corr band edges and labels exactly.
     # Industry standard (Voxengo Correlometer, RJ SideMinder): multi-band width
     # metering reveals per-band issues a single broadband number hides.
     y = _ensure_channels_first(y)
     mid = (y[0] + y[1]) / 2.0
     side = (y[0] - y[1]) / 2.0
-    edges = [20, 80, 250, 600, 2000, 6000, 12000, 16000, 21000, 23900]
-    labels = ['sub_20_80', 'low_mid_80_250', 'mid_250_600', 'lowmid_600_2k',
-              'upper_mid_2k_6k', 'presence_6k_12k', 'brilliance_12k_16k',
-              'air_16k_21k', 'nyquist_21k_24k']
+    edges = [20, 80, 250, 300, 600, 2000, 6000, 12000, 16000, 21000, 23999]
+    labels = [
+        "sub_20_80",
+        "low_mid_80_250",
+        "mid_250_300",
+        "lowmid_300_600",
+        "upper_mid_600_2k",
+        "presence_2k_6k",
+        "brilliance_6k_12k",
+        "air_12k_16k",
+        "bwe_16k_21k",
+        "nyquist_21k_24k",
+    ]
     out = {}
     nyq = sr / 2.0
     for i in range(len(edges) - 1):
-        lo, hi = edges[i], min(edges[i + 1], int(nyq) - 1)  # ponytail: cap hi < fs/2 for butter()
-        if hi <= lo:
+        lo, hi = edges[i], min(edges[i + 1], int(nyq) - 1)
+        if hi <= lo or hi - lo < 10:
             continue
         sos = signal.butter(4, [lo, hi], 'bp', fs=sr, output='sos')
         m_b = signal.sosfiltfilt(sos, mid)
@@ -573,7 +572,7 @@ def _stage_phase_corr(y, sr):
 def _multiband_phase_corr(y, sr):
     """Whole-spectrum phase correlation by octave-ish bands."""
     y = _ensure_channels_first(y)
-    edges = [20, 80, 250, 300, 600, 2000, 6000, 12000, 16000, 21000, 23900]
+    edges = [20, 80, 250, 300, 600, 2000, 6000, 12000, 16000, 21000, 23999]
     labels = [
         "sub_20_80",
         "low_mid_80_250",
@@ -975,6 +974,55 @@ def generate_telemetry_json(y_master, sr, xray, exciter_meta, window_meta=None, 
     slope_1k_10k = float(np.polyfit(np.log10(f[(f >= 1000) & (f <= 10000)] + 1e-12), px_db[(f >= 1000) & (f <= 10000)], 1)[0])
     slope_6k_14k = float(np.polyfit(np.log10(f[(f >= 6000) & (f <= 14000)] + 1e-12), px_db[(f >= 6000) & (f <= 14000)], 1)[0])
 
+    # Comprehensive Multiband Spatial & Phase Matrix
+    mb_phase = _multiband_phase_corr(y_master, sr)
+    mb_spatial = _multiband_spatial(y_master, sr)
+    spatial_phase_matrix = {}
+    for b_name in mb_phase:
+        s_val = mb_spatial.get(b_name, 0.0)
+        p_val = mb_phase.get(b_name, 1.0)
+        status = "MONO_COMPATIBLE" if p_val >= 0.3 else ("WIDE" if p_val >= 0.0 else "PHASE_INVERTED")
+        spatial_phase_matrix[b_name] = {
+            "spatial_ratio_side_mid": round(float(s_val), 4),
+            "phase_correlation": round(float(p_val), 4),
+            "status": status
+        }
+
+    # Narrow-band spectral headroom audit vs commercial reference standard
+    f_master, Pxx_master = signal.welch((y_master[0]+y_master[1])/2.0, fs=sr, nperseg=4096, noverlap=2048)
+    narrow_audit = {}
+    fine_bands = [
+        ("500_1000_hz", 500, 1000, -49.84),
+        ("1000_1500_hz", 1000, 1500, -52.68),
+        ("1500_2000_hz", 1500, 2000, -54.55),
+        ("2000_2500_hz", 2000, 2500, -57.71),
+        ("2500_3000_hz", 2500, 3000, -58.92),
+        ("3000_3500_hz", 3000, 3500, -60.54),
+        ("3500_4000_hz", 3500, 4000, -61.68),
+        ("4000_5000_hz", 4000, 5000, -62.61),
+        ("5000_6000_hz", 5000, 6000, -63.95),
+        ("6000_8000_hz", 6000, 8000, -65.52),
+        ("8000_10000_hz", 8000, 10000, -66.84),
+        ("10000_12000_hz", 10000, 12000, -68.53),
+        ("12000_14000_hz", 12000, 14000, -72.10),
+        ("14000_16000_hz", 14000, 16000, -75.59),
+        ("16000_18000_hz", 16000, 18000, -79.19),
+        ("18000_21500_hz", 18000, 21500, -84.05),
+        ("21500_23900_hz", 21500, 23900, -100.79)
+    ]
+    for b_id, lo, hi, ref_std in fine_bands:
+        m = (f_master >= lo) & (f_master <= hi)
+        if m.any():
+            val_db = float(10 * np.log10(np.trapezoid(Pxx_master[m], f_master[m]) / (hi - lo) + 1e-15))
+            delta = val_db - ref_std
+            status = "HOT_HEADROOM_EATER" if delta > 1.5 else ("SCOOPED" if delta < -2.0 else "BALANCED")
+            narrow_audit[b_id] = {
+                "energy_db": round(val_db, 2),
+                "ref_target_db": ref_std,
+                "delta_db": round(delta, 2),
+                "status": status
+            }
+
     telemetry = {
         "version": VERSION,
         "scores_target": {"spectral": SCORE_TARGET_SPECTRAL, "temporal": SCORE_TARGET_TEMPORAL},
@@ -982,6 +1030,8 @@ def generate_telemetry_json(y_master, sr, xray, exciter_meta, window_meta=None, 
         "stage_snapshots": stage_snapshots or [],
         "subsonic": subsonic_meta or {"enabled": False},
         "mastering": mastering,
+        "spatial_and_phase_matrix": spatial_phase_matrix,
+        "narrowband_spectral_headroom_audit": narrow_audit,
         "musical_clean": musical_meta or {"enabled": False},
         "hf_decor": hf_decor_meta or {"enabled": False},
         "loudness_range_lu": lra,
@@ -994,8 +1044,8 @@ def generate_telemetry_json(y_master, sr, xray, exciter_meta, window_meta=None, 
         "sub_bass_ratio": round(bands["sub_20_80"] - bands["bass_80_250"], 2),
         "spatial_ratio": round(metrics["spatial_ratio"], 3),
         "phase_corr_300hz_plus": round(metrics["phase_corr_300hz_plus"], 4),
-        "multiband_phase_corr": _multiband_phase_corr(y_master, sr),
-        "multiband_spatial": _multiband_spatial(y_master, sr),
+        "multiband_phase_corr": mb_phase,
+        "multiband_spatial": mb_spatial,
         "bands_db": _telemetry_bands_db(bands),
         "air_wall": round(metrics["air_wall"], 2),
         "bwe_weld_delta_db": round(metrics["bands"]["weld_delta_15k_18_5k"], 2),
@@ -1048,50 +1098,7 @@ def generate_telemetry_json(y_master, sr, xray, exciter_meta, window_meta=None, 
     with open(telem_path, 'w', encoding='utf-8') as tf:
         json.dump(_json_safe(telemetry), tf, indent=2)
     print(f" [+] Telemetry JSON saved: {telem_path}")
-    _st = mastering.get("style", {}) if isinstance(mastering, dict) else {}
-    _update_album_progress_json(telemetry, _st)
     return telemetry
-
-
-def _update_album_progress_json(telemetry, style):
-    try:
-        t_name = style.get("name", "").upper()
-        if not t_name:
-            return
-        
-        paths = [
-            r"G:\My Drive\GENEED\01_PROJECT_DRACONIS_ALBUM\ALBUM_PROGRESS.json",
-            os.path.join(PROJECT_ROOT, "ALBUM_PROGRESS.json")
-        ]
-        
-        for p in paths:
-            if not os.path.exists(p):
-                continue
-            with open(p, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            
-            tracks = data.get("tracks", [])
-            for tr in tracks:
-                if tr.get("name", "").upper() == t_name or str(tr.get("id")) == str(style.get("track_key", "")).replace("Track ", ""):
-                    tr["last_rendered_at"] = _time.strftime("%Y-%m-%d %H:%M:%S")
-                    tr["telemetry"] = {
-                        "version": VERSION,
-                        "lufs": telemetry.get("lufs"),
-                        "true_peak_db": telemetry.get("true_peak_db"),
-                        "crest_factor_db": telemetry.get("crest_factor_db"),
-                        "phase_corr_300hz_plus": telemetry.get("phase_corr_300hz_plus"),
-                        "spatial_ratio": telemetry.get("spatial_ratio"),
-                        "hf_flatness_12k_21k": telemetry.get("hf_flatness_12k_21k"),
-                        "multiband_spatial": telemetry.get("multiband_spatial", {}),
-                        "bands_db": telemetry.get("bands_db", {})
-                    }
-                    print(f" [+] Album Bible Auto-Updated: {p} (Track: {t_name})")
-                    break
-            
-            with open(p, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=2)
-    except Exception as e:
-        print(f" [!] Album Bible Auto-Update bypassed: {e}")
 
 
 def write_export_codec_check(audio_path, label="ogg"):
@@ -1382,9 +1389,11 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # V106.430: 2nd-order source LPF + 4th-order BWE HPF = 6th-order crossover,
     # removes Suno 16-18kHz aliasing without 8th-order notch.
 
-    # V106.499h24: CROSSOVER_HZ lowered from 16000 to 15000 to fill 16-18k notch.
-    # Must be defined BEFORE source LPF (line below) to avoid UnboundLocalError.
-    CROSSOVER_HZ = 15000
+    # CROSSOVER_HZ: matches 8-12kHz donor 2nd-harmonic creation threshold (2x 8kHz = 16kHz)
+    # and restores full 12-16kHz source air band envelope tracking.
+    # Style-driven: default 15200.0 Hz smooths the raw Suno 15.8k digital wall into a natural
+    # commercial rolloff slope (-70 -> -76 -> -82 dB) before BWE handoff.
+    CROSSOVER_HZ = float(style.get("crossover_hz", 15200.0))
 
     # V106.499h24: Surgical notch fill — implemented in Final Muzzle via pedalboard PeakingFilter
     # at 16kHz, +2.5 dB, Q=2.0 (narrow bell). Fills the crossover weld dip without adjacent-band bleed.
@@ -1397,17 +1406,18 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # V106.499h24: srcLP2nd tested in isolation (commit c1e1826) — calibration loop overcompensated.
     # V106.499h24 PART 2: with calib PRE-LPF decoupling (commit ebed453), srcLP2nd no longer
     # triggers overcompensation. Source LPF is now independent of calibration reference.
-    # Ears-perceived 18k notch smoother with 2nd-order (tested at f2333c); telemetry will
-    # show quieter 16-19k calibration but cleaner time-domain content (smoother).
-    sos_src_lp = signal.butter(2, CROSSOVER_HZ, 'low', fs=sr, output='sos')
-    # V106.499h24: save pre-LPF reference for BWE calibration. Coupling the calibration to
-    # post-LPF source content creates feedback — any LPF change alters calibration reference,
-    # causing overcompensation. Pre-LPF reference is steady (source natural energy ~-43dBFS at
-    # 16-18k, unaffected by downstream filter changes). 17MB overhead (float64, 365s×48k).
+    # V106.499h62: Restore H37-era zero-phase source LPF (sosfiltfilt) — the -24 dB/octave
+    # effective rolloff (2nd-order x2 from zero-phase) perfectly complements the BWE gen HPF,
+    # producing a flat, seamless 16-21kHz sum with NO cliff. H37 (git ea5f33e) proved this
+    # seamless slope; causal 2nd-order left a plateau then drop reading as "cliffy" at 18k.
+    source_lp_order = int(style.get("source_lp_order", 2))
+    sos_src_lp = signal.butter(source_lp_order, CROSSOVER_HZ, 'low', fs=sr, output='sos')
     y_sum_pre_lpf = y_sum.copy()
-    y_sum = signal.sosfiltfilt(sos_src_lp, y_sum, axis=1)
-    # Reuse post-LPF source as reference for BWE envelope/gain matching; avoids another full-track copy.
-    y_sum_pre_bwe = y_sum    # Construct exciter_meta dictionary with ACTUAL runtime values for telemetry
+    if bool(style.get("source_lp_zero_phase", True)):
+        y_sum = signal.sosfiltfilt(sos_src_lp, y_sum, axis=1)
+    else:
+        y_sum = signal.sosfilt(sos_src_lp, y_sum, axis=1)
+    y_sum_pre_bwe = y_sum
     exciter_meta = {
         "bwe_gain_db": -120.0,
         "gain_floor_db": EXCITER_GAIN_FLOOR_DB,
@@ -1543,9 +1553,10 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     gc.collect()
     _trim()
 
-    # Original envelope floor (restored natural BWE — V106.499g 1e-4 change was unnecessary
-    # tinkering; the glassy outro was actually triggered by wow/flutter, not the BWE floor).
-    env_with_floor = np.maximum(env_src_air_norm, 0.01)
+    # V106.499h61: Configurable envelope floor (default 8% = -22dB). Prevents 16k+ harmonic
+    # needles from thinning out / collapsing into black voids during quiet intros, breakdowns, and transitions.
+    bwe_env_floor = float(style.get("bwe_env_floor", 0.08))
+    env_with_floor = np.maximum(env_src_air_norm, bwe_env_floor)
     del env_src_air_norm
     gc.collect()
     _trim()
@@ -1558,11 +1569,16 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # Extract donor band (where kick has zero energy, clean for saturation)
     # Crossover at 16kHz prevents intermodulation — donor band width doesn't cause bulge
     onset_source = y_sum_for_onset if y_sum_for_onset is not None else y_sum
-    # Restore original source-TONAL donor: take the source's own upper-mid content as the
-    # harmonic exciter input (bandpass of onset_source in donor_band). This is the natural
-    # BWE SIGNAL had before V106.499g tinkering (noise donor + drive changes degraded it).
-    # The donor is derived from the source, so its harmonics are correlated with the music.
-    y_donor = signal.sosfiltfilt(signal.butter(4, donor_band, 'bp', fs=sr, output='sos'), onset_source, axis=1)
+    # Stereo vs Mid-based donor extraction:
+    # If bwe_spatial_target > 0, generate harmonics from full stereo source (preserves natural L/R air width).
+    # Otherwise generate from mono Mid sum to preserve 100% phase correlation.
+    if float(style.get("bwe_spatial_target", 0.0)) > 0.0 and onset_source.shape[0] >= 2:
+        _donor_source = onset_source
+        print(" [+] BWE Stereo Donor Mode | Generating L/R independent harmonic exciter from stereo source")
+    else:
+        _mid_source = (onset_source[0] + onset_source[1]) / 2.0
+        _donor_source = np.stack([_mid_source, _mid_source])
+    y_donor = signal.sosfiltfilt(signal.butter(4, donor_band, 'bp', fs=sr, output='sos'), _donor_source, axis=1)
 
     # Data-driven intro donor-leveler (ponytail: replaces hardcoded +12dB intro boost).
     # Uses the adaptive intro window detected above (intro_n) so donor + envelope lifts align.
@@ -1570,7 +1586,8 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # intro BWE stays crushed even with force_hf_injection. Fix: lift intro donor to body level
     # BEFORE saturation, crossfaded at the boundary.
     intro_leveler_meta = {"enabled": False, "intro_window_sec": round(intro_n / float(sr), 1), "intro_db": -120.0, "body_db": -120.0, "delta_db": 0.0, "applied_gain_db": 0.0, "env_delta_db": round(float(env_delta_db), 2)}
-    if intro_leveler_on and intro_n > 0 and n - intro_n > 0:
+    n_donor = y_donor.shape[1]
+    if intro_leveler_on and intro_n > 0 and n_donor - intro_n > 0:
         intro_db = 20.0 * np.log10(np.sqrt(np.mean(y_donor[:, :intro_n] ** 2)) + 1e-20)
         body_db = 20.0 * np.log10(np.sqrt(np.mean(y_donor[:, intro_n:] ** 2)) + 1e-20)
         delta_db = body_db - intro_db
@@ -1581,9 +1598,9 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
         if delta_db > 3.0:  # genuinely source-limited intro; lift it toward body, capped +12dB (proven temporal-safe)
             cap_db = min(delta_db, 12.0)
             xf = max(int(1.0 * sr), 1)
-            gain = np.ones(n, dtype=np.float32)
+            gain = np.ones(n_donor, dtype=np.float32)
             gain[:intro_n] = 10.0 ** (cap_db / 20.0)
-            if intro_n + xf < n:
+            if intro_n + xf < n_donor:
                 ramp = np.linspace(10.0 ** (cap_db / 20.0), 1.0, xf)
                 gain[intro_n:intro_n + xf] = ramp
             y_donor = y_donor * gain[None, :]
@@ -1616,7 +1633,6 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     donor_energy_db = -120.0
     if force_hf:
         donor_energy_db = float(20.0 * np.log10(np.mean(np.abs(y_donor)) + 1e-12))
-
     # V106.499h24 A/B outcome locked: generation_hpf_hz pinned at CROSSOVER_HZ (15000) for ZERO.
     # A/B vs h11 baseline (12000), both renders clean per user ear/Spek verdict:
     #   - 14-16k band delta: -0.83 to -0.92 dB (not the "10 dB" the V106.499g comment predicted)
@@ -1625,11 +1641,12 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     #   - SubmitHub: h11 = 82 spectral / h12 = 80 spectral — within detector noise range
     # Verdict: per iZotope "less is more" mastering exciter guidance + V106.499g original
     # crossover-aligned clean master (the comment was correct, the predicted magnitude
-    # was overestimated), align to crossover. Default for other tracks (no style override)
-    # also CROSSOVER_HZ — this is now the global default. Per-track override remains
-    # available for tracks that want a different exciter upper edge.
-    generation_hpf_hz = float(style.get("generation_hpf_hz", float(CROSSOVER_HZ)))
-    y_harmonics = signal.sosfiltfilt(signal.butter(4, generation_hpf_hz, 'hp', fs=sr, output='sos'), y_saturated, axis=1)
+    # Crossover-aligned clean master: gentle forward-only 2nd-order causal HPF at generation_hpf_hz
+    # lets harmonic air breathe naturally across the 15k-17k weld zone without the 48dB/oct cliff.
+    generation_hpf_hz = float(style.get("generation_hpf_hz", 14500.0))
+    generation_hpf_order = int(style.get("generation_hpf_order", 2))
+    sos_gen_hp = signal.butter(generation_hpf_order, generation_hpf_hz, 'hp', fs=sr, output='sos')
+    y_harmonics = signal.sosfilt(sos_gen_hp, y_saturated, axis=1)
 
     # Free donor intermediates — harmonics isolated
     del y_donor, y_saturated
@@ -1789,7 +1806,13 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
 
     # 5. Calculate target BWE level (calibrated to -80 to avoid LUFS overshoot and match V106.375 profile)
     # -75 was producing BWE 5 dB too loud (-86 vs -91), increasing true peak and safety trim
-    target_bwe_db = style["target_lufs"] - 80.0
+    # V106.499h41: per-track `bwe_target_db_offset` lifts the calibration constant. The -80 default
+    # was tuned for the OLD sosfiltfilt@22.5k taper that choked 18-22k. With current causal sosfilt@23k
+    # + calibration pre-LPF, that -88dB floor creates a persistent 14-18dB "18k cliff" the air-tail
+    # cannot fix because the calibration re-pins it every render. Positive offset fills the cliff
+    # organically (bwe_18-21.5k moves toward ~-78dB at +9 offset) while keeping the natural steep
+    # slope (not over-flattening). Default 0.0 = unchanged from prior behavior.
+    target_bwe_db = style["target_lufs"] - 80.0 + float(style.get("bwe_target_db_offset", 0.0))
 
     # 6. Calculate scale factor using PSD levels (compensated for simulated LUFS gain and initial boost)
     scale_db = target_bwe_db - (bwe_psd_db + 20 * np.log10(g_lufs + 1e-12))
@@ -1855,35 +1878,58 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # BWE harmonics (CROSSOVER_HZ+) don't overlap with source below CROSSOVER_HZ = no bulge
     _mem("before_bwe_crossover")
     # CROSSOVER_HZ defined earlier (line ~1066) — shared with source LPF
-    # BWE crossover HPF — 2nd-order (raised from 4th to let BWE reach full gain by ~17k instead of ~18k).
-    # V106.499h24: 4th-order HP at 15k reaches -3dB at ~16k, -1dB at ~17.5k. The 2nd-order reaches
-    # -3dB at ~15k, -1dB at ~16k. This fills the 17-19k sag vs Destination by ~2-3 dB.
-    # Trade-off: gentler slope = slightly more BWE bleed into 12-15k source band. Acceptable per xo15k design.
-    _XO_HP_ORDER = 4  # V106.499h24: 2nd-order tested and REVERTED — calibration loop overcompensates to gentler slope, making 15-20k quieter. 4th-order keeps BWE contained above 15k.
+    # BWE crossover HPF — 2nd-order causal Butterworth complements the 3rd-order causal source LPF
+    # to form a smooth, monotonic crossover descent without an 18kHz step cliff.
+    _XO_HP_ORDER = int(style.get("bwe_xo_hp_order", 2))
     sos_xo_hp = signal.butter(_XO_HP_ORDER, CROSSOVER_HZ, 'high', fs=sr, output='sos')
 
-    # BWE taper at 22.5kHz — raised from 21k to fill 17-20k sag vs Destination.
-    # At 22.5k we're still 1.5kHz below Nyquist (24k), safe from aliasing.
-    # A/B gate: AI2G_AB_TAPER=1 skips the BWE taper entirely (for A/B testing).
-    _TAPER_HZ = 22_500
-    sos_bwe_taper = signal.butter(2, _TAPER_HZ, 'low', fs=sr, output='sos')
-    polish_b_layer = signal.sosfiltfilt(sos_bwe_taper, polish_b_layer, axis=1)
+    # BWE taper at 21.2kHz — lets 16-21kHz air extend smoothly and roll off cleanly toward Nyquist (24k).
+    # 4th-order causal sosfilt eliminates the artificial 22-24k ultrasonic bulge.
+    _TAPER_HZ = float(style.get("bwe_taper_hz", 21200.0))
+    _TAPER_ORDER = int(style.get("bwe_taper_order", 4))
+    sos_bwe_taper = signal.butter(_TAPER_ORDER, _TAPER_HZ, 'low', fs=sr, output='sos')
+    polish_b_layer = signal.sosfilt(sos_bwe_taper, polish_b_layer, axis=1)
     # BWE layer gets the HPF to isolate 16kHz+ extension only
-    y_bwe_hp = signal.sosfiltfilt(sos_xo_hp, polish_b_layer, axis=1)
-    # V106.499h24: BWE fade at outro. Raw source 8-12k sustain during fade produces extended HF
-    # via tanh(drive=4) BWE. The BWE stays hot through the entire fade while the source decays,
-    # creating 18-22k persist during the quiet end (audible on ZERO 5:35-6:15).
-    # Fade BWE linearly from fade_out_start_s - 30s to fade_out_start_s (30s linear ramp).
-    # 30s window covers the full gradual HF spillover (5:35-6:05) so BWE is gone by body fade.
-    _bwe_fos = float(xray_full.get('fade_out_start_s', y_sum.shape[1]/sr - 8.0))
-    _bwe_fade_start_at = max(20.0, _bwe_fos - 30.0)
-    _bwe_fade_end_at = _bwe_fos  # co-terminate with detected body fade-out
-    _bwe_t = np.arange(y_sum.shape[1]) / sr
-    _bwe_fade_curve = np.ones(y_sum.shape[1], dtype=np.float32)
-    _fade_mask = _bwe_t > _bwe_fade_start_at
-    if np.any(_fade_mask):
-        _bwe_fade_curve[_fade_mask] = np.clip(1.0 - (_bwe_t[_fade_mask] - _bwe_fade_start_at) / (_bwe_fade_end_at - _bwe_fade_start_at), 0.0, 1.0)
-    y_bwe_hp = y_bwe_hp * _bwe_fade_curve[None, :]
+    y_bwe_hp = signal.sosfilt(sos_xo_hp, polish_b_layer, axis=1)
+    # Natural Outro BWE: BWE follows source envelope naturally into the master outro fade.
+    # Removed premature 30s zeroing that was creating an empty black void above 16k in the outro.
+    # V106.499h37 N1: Spectral-entropy injection — stochastic amplitude modulation of BWE layer
+    # Breaks the "overly smooth reconstruction" tell that AI detectors key on (arxiv 2501.10111,
+    # hidemysong.com/codec-residual-fingerprints). Human recordings have time-varying stochastic
+    # HF texture; AI BWE is too uniform. A slow random-walk gain envelope (0.85-1.15, ~1Hz drift)
+    # adds organic irregularity without changing average level or introducing phase artifacts.
+    # ponytail: single multiply, no filters, no cascade. Ceiling upgrade: replace random walk
+    # with perceptually-weighted stochastic process if detector adapts to uniform random.
+    if os.environ.get("AI2G_AB_N1", "0") != "1":
+        _n1_seed = int(style.get("_n1_seed", 42))
+        rng = np.random.RandomState(_n1_seed)
+        _n1_len = y_bwe_hp.shape[1]
+        _n1_block = sr  # 1Hz update rate
+        _n1_blocks = max(1, _n1_len // _n1_block)
+        _n1_raw = rng.uniform(-0.15, 0.15, size=_n1_blocks + 1)
+        _n1_interp = np.interp(
+            np.arange(_n1_len),
+            np.linspace(0, _n1_len, _n1_blocks + 1),
+            _n1_raw
+        ).astype(np.float32)
+        _n1_env = (1.0 + _n1_interp).reshape(1, -1)
+        y_bwe_hp = y_bwe_hp * _n1_env
+        print(f" [+] Spectral Entropy | N1 stochastic BWE modulation engaged (seed={_n1_seed}, ±0.15dB, 1Hz drift)")
+
+    # BWE M/S Spatial Widening (Style-Driven): lifts ultrasonic air width without Haas comb-filtering
+    _bwe_spatial_target = float(style.get("bwe_spatial_target", 0.0))
+    if _bwe_spatial_target > 0.0 and y_bwe_hp.shape[0] >= 2:
+        bwe_mid = (y_bwe_hp[0] + y_bwe_hp[1]) / 2.0
+        bwe_side = (y_bwe_hp[0] - y_bwe_hp[1]) / 2.0
+        m_rms = np.sqrt(np.mean(bwe_mid**2)) + 1e-12
+        s_rms = np.sqrt(np.mean(bwe_side**2)) + 1e-12
+        curr_ratio = float(s_rms / m_rms)
+        side_scale = float(np.clip(_bwe_spatial_target / (curr_ratio + 1e-12), 1.0, 5.0))
+        bwe_side_wide = bwe_side * side_scale
+        y_bwe_hp[0] = bwe_mid + bwe_side_wide
+        y_bwe_hp[1] = bwe_mid - bwe_side_wide
+        print(f" [+] BWE M/S Spatial Widener | Side scaled {side_scale:.2f}x (S/M: {curr_ratio:.3f} -> {_bwe_spatial_target:.3f})")
+
     # V106.499 A/B: AI2G_AB_BWE=1 skips BWE injection (y_sum += y_bwe_hp) to test if the
     # BWE layer is the outro whistle source. ponytail: diagnostic only, off by default.
     if os.environ.get("AI2G_AB_BWE", "0") == "1":
@@ -1934,57 +1980,112 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
     # 5. Final Muzzle & Cleanup (Haas delay restored - proven 80% Human scorer)
     # V106.499h24: Bessel LPF is identity when muzzle skipped (b_bes=[1.0], a_bes=[1.0])
     y_sum = signal.lfilter(b_bes, a_bes, y_sum, axis=1)
-    _pres_shelf_db = float(style.get("presence_shelf_db", 0.0))
-    _brill_shelf_db = float(style.get("brilliance_shelf_db", 0.0))
-    _peak_8k5_db = float(style.get("peak_8k5_db", 2.0))
-    _peak_850_db = float(style.get("peak_850_db", 0.0))
-    _peak_1k15_db = float(style.get("peak_1k15_db", 0.0))
-    _peak_1k2_db = float(style.get("peak_1k2_db", 0.0))
-    _peak_1250_db = float(style.get("peak_1250_db", 0.0))
-    _peak_1425_db = float(style.get("peak_1425_db", 0.0))
-    _peak_1k5_db = float(style.get("peak_1k5_db", 0.0))
-    _peak_1k575_db = float(style.get("peak_1k575_db", 0.0))
-    _peak_1k875_db = float(style.get("peak_1k875_db", 0.0))
     y_sum = Pedalboard([
-            PeakFilter(cutoff_frequency_hz=850.0, gain_db=_peak_850_db, q=1.2),
-            PeakFilter(cutoff_frequency_hz=1150.0, gain_db=_peak_1k15_db, q=2.0),
-            PeakFilter(cutoff_frequency_hz=1200.0, gain_db=_peak_1k2_db, q=1.0),
-            PeakFilter(cutoff_frequency_hz=1250.0, gain_db=_peak_1250_db, q=2.5),
-            PeakFilter(cutoff_frequency_hz=1425.0, gain_db=_peak_1425_db, q=2.5),
-            PeakFilter(cutoff_frequency_hz=1500.0, gain_db=_peak_1k5_db, q=2.0),
-            PeakFilter(cutoff_frequency_hz=1575.0, gain_db=_peak_1k575_db, q=2.5),
-            PeakFilter(cutoff_frequency_hz=1875.0, gain_db=_peak_1k875_db, q=2.0),
             HighShelfFilter(cutoff_frequency_hz=1000, gain_db=style.get("master_shelf_gain_db", 0.0)),
-            HighShelfFilter(cutoff_frequency_hz=6000.0, gain_db=_pres_shelf_db),
-            PeakFilter(cutoff_frequency_hz=8500.0, gain_db=_peak_8k5_db, q=1.2),
-            HighShelfFilter(cutoff_frequency_hz=12000.0, gain_db=_brill_shelf_db),
             HighShelfFilter(cutoff_frequency_hz=AIR_SHELF_FREQ_HZ, gain_db=style.get("air_shelf_gain_db", 0.0))
         ])(y_sum, sr)
 
-    # Precision Post-Master LUFS Lock moved to final process stage to prevent pre-tape saturation overdrive
+    # Final Muzzle surgical EQs: style-driven (gated per track)
+    from pedalboard import PeakFilter
+    _notch_16k_db = float(style.get("notch_fill_db", 0.0))
+    if _notch_16k_db != 0.0:
+        y_sum = PeakFilter(cutoff_frequency_hz=16000.0, gain_db=_notch_16k_db, q=2.0)(y_sum, sr)
+        print(f" [+] Notch Fill | PeakFilter: {_notch_16k_db:+.1f} dB @ 16kHz Q=2.0 applied in Final Muzzle")
 
-    # SIGNAL-only: +3 dB broad HF air shelf at 16 kHz to match trance reference curve.
-    # Benchmark shows SIGNAL is 3.1 dB below Destination at 16-18 kHz (closest stylistic match).
-    # Low risk: broad Q=0.7 shelf, only touches >12 kHz, no effect on mids/bass.
-    # A/B: AI2G_AB_HF=1 skips shelf.
-    if style.get("name") == "SIGNAL" and os.environ.get("AI2G_AB_HF", "0") != "1":
-        y_sum = HighShelfFilter(cutoff_frequency_hz=16000.0, gain_db=+3.0, q=0.707)(y_sum, sr)
-        # Band-pass source-copy over-filled +5 dB and bled into 12-16k. PeakingFilter is surgical.
-        # +2.5 dB at 16kHz Q=2.0: bandwidth ~8kHz (12-20k), but gain falls off rapidly outside center.
-        # A/B gate: AI2G_AB_NOTCH=1 skips to test without. Default="" = ON.
-        if os.environ.get("AI2G_AB_NOTCH", "0") != "1":
-            y_sum = PeakFilter(cutoff_frequency_hz=16000.0, gain_db=+2.5, q=2.0)(y_sum, sr)
-            print(" [+] Notch Fill | PeakFilter: +2.5 dB @ 16kHz Q=2.0 applied in Final Muzzle")
-        else:
-            print(" [A/B] Notch fill SKIPPED (AI2G_AB_NOTCH=1)")
+    _pres_8k_db = float(style.get("presence_boost_db", 0.0))
+    if _pres_8k_db != 0.0:
+        y_sum = PeakFilter(cutoff_frequency_hz=8000.0, gain_db=_pres_8k_db, q=1.0)(y_sum, sr)
+        print(f" [+] Presence Boost | PeakFilter: {_pres_8k_db:+.1f} dB @ 8kHz Q=1.0 applied in Final Muzzle")
 
-    # V106.499h28 Option F: gentle 8k presence boost flattens 6-12k spectral slope
-        # from -8.7 dB/oct toward commercial trance -3 to -5 dB/oct
-        if os.environ.get("AI2G_AB_PRES", "0") != "1":
-            y_sum = PeakFilter(cutoff_frequency_hz=8000.0, gain_db=+1.5, q=1.0)(y_sum, sr)
-            print(" [+] Presence Boost | PeakFilter: +1.5 dB @ 8kHz Q=1.0 (spectral slope flatten)")
+    _mid_1k_db = float(style.get("mid_1k_boost_db", 0.0))
+    if _mid_1k_db != 0.0:
+        y_sum = PeakFilter(cutoff_frequency_hz=1000.0, gain_db=_mid_1k_db, q=1.2)(y_sum, sr)
+        print(f" [+] Mid Notch Fill | PeakFilter: {_mid_1k_db:+.1f} dB @ 1000Hz Q=1.2 applied in Final Muzzle")
 
-        y_sum = signal.sosfiltfilt(sos_hpf, y_sum, axis=1)
+    _mid_3k_carve_db = float(style.get("mid_3k_carve_db", 0.0))
+    if _mid_3k_carve_db != 0.0:
+        _mid_3k_freq = float(style.get("mid_3k_carve_freq_hz", 3100.0))
+        _mid_3k_q = float(style.get("mid_3k_carve_q", 1.5))
+        y_sum = PeakFilter(cutoff_frequency_hz=_mid_3k_freq, gain_db=_mid_3k_carve_db, q=_mid_3k_q)(y_sum, sr)
+        print(f" [+] 3k RVQ Grid Carve | PeakFilter: {_mid_3k_carve_db:+.1f} dB @ {_mid_3k_freq:.0f}Hz Q={_mid_3k_q:.2f} applied in Final Muzzle")
+
+    _mid_5k_carve_db = float(style.get("mid_5k_carve_db", 0.0))
+    if _mid_5k_carve_db != 0.0:
+        _mid_5k_freq = float(style.get("mid_5k_carve_freq_hz", 5050.0))
+        _mid_5k_q = float(style.get("mid_5k_carve_q", 1.5))
+        y_sum = PeakFilter(cutoff_frequency_hz=_mid_5k_freq, gain_db=_mid_5k_carve_db, q=_mid_5k_q)(y_sum, sr)
+        print(f" [+] 5k RVQ Grid Carve | PeakFilter: {_mid_5k_carve_db:+.1f} dB @ {_mid_5k_freq:.0f}Hz Q={_mid_5k_q:.2f} applied in Final Muzzle")
+
+    # ─── Smart DNA-Mapped Autonomic Notch Detector & Solver (Ponytail Protocol) ───
+    # Autonomously scans high-resolution Welch PSD for physical comb nulls & troughs (3kHz & 13kHz),
+    # detects exact center frequency f0, -3dB bandwidth (Q), and trough depth (dB),
+    # and applies precision parametric PeakFilter compensation out-of-the-box.
+    if style.get("dna_notches_enabled", True):
+        _dna_windows = [
+            (2600.0, 3500.0, "3k Mid Comb", float(style.get("dna_notch_3k_max_db", 3.0))),
+            (12500.0, 14500.0, "13k HF Dip", float(style.get("dna_notch_13k_max_db", 3.5)))
+        ]
+        mono_dna = (y_sum[0] + y_sum[1]) / 2.0
+        f_dna, Pxx_dna = signal.welch(mono_dna, fs=sr, nperseg=8192, noverlap=4096)
+        Pxx_db_dna = 10 * np.log10(Pxx_dna + 1e-15)
+        Pxx_smooth_dna = _scipy_median_filter(Pxx_db_dna, size=5)
+
+        for freq_min, freq_max, label, max_boost in _dna_windows:
+            band_mask = (f_dna >= freq_min) & (f_dna <= freq_max)
+            f_band = f_dna[band_mask]
+            P_band = Pxx_smooth_dna[band_mask]
+            if len(P_band) < 5:
+                continue
+            min_idx = np.argmin(P_band)
+            f0 = float(f_band[min_idx])
+            trough_val = float(P_band[min_idx])
+
+            left_shoulder = (f_dna >= freq_min * 0.88) & (f_dna <= freq_min * 0.96)
+            right_shoulder = (f_dna >= freq_max * 1.04) & (f_dna <= freq_max * 1.12)
+            if left_shoulder.any() and right_shoulder.any():
+                baseline = float((np.median(Pxx_smooth_dna[left_shoulder]) + np.median(Pxx_smooth_dna[right_shoulder])) / 2.0)
+            else:
+                baseline = float((P_band[0] + P_band[-1]) / 2.0)
+
+            depth_db = float(baseline - trough_val)
+            if depth_db >= 0.75:
+                half_depth = baseline - (depth_db * 0.5)
+                left_side = P_band[:min_idx]
+                right_side = P_band[min_idx:]
+                f_left = float(f_band[0])
+                for idx_l in range(len(left_side) - 1, -1, -1):
+                    if left_side[idx_l] >= half_depth:
+                        f_left = float(f_band[idx_l])
+                        break
+                f_right = float(f_band[-1])
+                for idx_r in range(len(right_side)):
+                    if right_side[idx_r] >= half_depth:
+                        f_right = float(f_band[min_idx + idx_r])
+                        break
+                bw = max(f_right - f_left, 120.0)
+                _q_max = float(style.get("dna_notch_13k_q_cap", 1.45)) if "13k" in label else 2.80
+                _q_min = 0.80
+                q = float(np.clip(f0 / bw, _q_min, _q_max))
+                gain_db = float(np.clip(depth_db * 0.85, 0.5, max_boost))
+                y_sum = PeakFilter(cutoff_frequency_hz=f0, gain_db=gain_db, q=q)(y_sum, sr)
+                print(f" [+] DNA Notch Auto-Fix | {label:<12}: Detected f0={f0:.1f}Hz (Depth={depth_db:.2f}dB, BW={bw:.1f}Hz) -> Applied PeakFilter +{gain_db:.2f}dB (Q={q:.2f})")
+
+    _sub_boost_db = float(style.get("sub_boost_db", 0.0))
+    if _sub_boost_db != 0.0:
+        _sub_freq = float(style.get("sub_boost_freq_hz", 50.0))
+        y_sum = PeakFilter(cutoff_frequency_hz=_sub_freq, gain_db=_sub_boost_db, q=1.0)(y_sum, sr)
+        print(f" [+] Sub-Bass Anchor | PeakFilter: {_sub_boost_db:+.1f} dB @ {_sub_freq:.0f}Hz Q=1.0 applied in Final Muzzle")
+
+    y_sum = signal.sosfiltfilt(sos_hpf, y_sum, axis=1)
+
+    # Ultrasonic Acoustic Taper: smooth metal/hardware converter roll-off (2nd-order causal @ 20.5kHz).
+    # Produces a natural continuous gradient from 20kHz -> 24kHz matching reference masters.
+    _nyquist_taper_hz = float(style.get("nyquist_taper_hz", 20500.0))
+    _nyquist_taper_order = int(style.get("nyquist_taper_order", 2))
+    if _nyquist_taper_hz > 0.0:
+        sos_nyquist = signal.butter(_nyquist_taper_order, _nyquist_taper_hz, 'low', fs=sr, output='sos')
+        y_sum = signal.sosfilt(sos_nyquist, y_sum, axis=1)
+        print(f" [+] Ultrasonic Acoustic Taper | Butter({_nyquist_taper_order}) @ {_nyquist_taper_hz:.0f}Hz applied in Final Muzzle")
     
     # CIPHER-only: gentle 10 kHz source-band shelf to tame laptop-speaker harshness
     # Targets the 6-12 kHz presence band where energy lives; BWE band is inaudible on laptops.
@@ -2032,76 +2133,25 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
         gc.collect()
         _trim()
 
-        # 5b2. Gullfoss-style Dynamic Trough Balancer + Soothe2-style Dynamic Resonance Suppressor
-        if style.get("dynamic_spectral_bal", True):
-            try:
-                _n_fft = 2048
-                _hop = 512
-                _win = np.hanning(_n_fft)
-                
-                _stft_L = librosa.stft(y_sum[0], n_fft=_n_fft, hop_length=_hop, window=_win)
-                _stft_R = librosa.stft(y_sum[1], n_fft=_n_fft, hop_length=_hop, window=_win)
-                
-                _mag_L, _phase_L = np.abs(_stft_L), np.angle(_stft_L)
-                _mag_R, _phase_R = np.abs(_stft_R), np.angle(_stft_R)
-                _freqs = librosa.fft_frequencies(sr=sr, n_fft=_n_fft)
-                
-                _idx_gull = np.where((_freqs >= 6000) & (_freqs <= 14000))[0]
-                _idx_soothe = np.where((_freqs >= 2000) & (_freqs <= 8000))[0]
-                
-                _troughs_filled = 0
-                _spikes_tamed = 0
-                
-                for _ch_mag in [_mag_L, _mag_R]:
-                    for _t in range(_ch_mag.shape[1]):
-                        # Gullfoss Trough Fill (6k-14k)
-                        _fg = _ch_mag[_idx_gull, _t]
-                        _mg = _scipy_median_filter(_fg, size=9)
-                        _tm = (_fg / (_mg + 1e-8)) < 0.79
-                        if np.any(_tm):
-                            _troughs_filled += int(np.sum(_tm))
-                            _fg[_tm] = np.minimum(_fg[_tm] * 1.15, _mg[_tm])
-                            _ch_mag[_idx_gull, _t] = _fg
-                            
-                        # Soothe2 Resonance Suppressor (2k-8k)
-                        _fs = _ch_mag[_idx_soothe, _t]
-                        _ms = _scipy_median_filter(_fs, size=9)
-                        _sm = (_fs / (_ms + 1e-8)) > 1.41
-                        if np.any(_sm):
-                            _spikes_tamed += int(np.sum(_sm))
-                            _fs[_sm] = np.maximum(_fs[_sm] * 0.84, _ms[_sm] * 1.1)
-                            _ch_mag[_idx_soothe, _t] = _fs
-                
-                _y_L = librosa.istft(_mag_L * np.exp(1j * _phase_L), hop_length=_hop, window=_win, length=y_sum.shape[1])
-                _y_R = librosa.istft(_mag_R * np.exp(1j * _phase_R), hop_length=_hop, window=_win, length=y_sum.shape[1])
-                y_sum = np.vstack([_y_L, _y_R])
-                print(f" [+] Dynamic Spectral Balancer | Gullfoss 6k-14k troughs filled: {_troughs_filled:,} | Soothe2 2k-8k spikes tamed: {_spikes_tamed:,}")
-            except Exception as _e_dsb:
-                print(f" [!] Dynamic Spectral Balancer bypassed: {_e_dsb}")
-
-        # 5c. Spectral tilt compensation: HF + presence level match vs reference
-        # ponytail: REDUCED from +2.0/+2.5 (V106.472) to +0.5/+0.8 (V106.473). The old +4.5dB combined
-        # boost sat inside the 4-14kHz fakeprint band (lofcz detector scan zone) and likely REINFORCED
-        # the codec artifact. Pulling ~3.7dB out of 6-8k is the last GRAVITY A/B. Re-verify on a passing
-        # track (ZERO/SIGNAL/ONE) before declaring this the global default.
-        # V106.499h24: moved to per-track OPT-IN via 'hf_tilt_db' style override (default 0.0 = OFF).
-        # RESEARCH (MasteringBOX, SageAudio, Gearspace): industry standard is to boost 10kHz+ for AIR,
-        # V106.499g: HF Tilt — gentle high-shelf boost for air/clarity
-        # Split into three shelves for smooth transition: 6k, 8k, 16k
-        # 6k: 0.625x tilt, 8k: 1.0x tilt, 16k: 0.375x tilt
-        _hf_tilt_db = float(style.get("hf_tilt_db", 0.0))
-        if _hf_tilt_db != 0:
-                # V106.499g: HF Tilt — gentle high-shelf boost for air/clarity
-                # Split into two shelves for smooth transition (avoids hard 9kHz notch)
-                # 6kHz shelf: 62.5% of tilt, 8kHz shelf: 100% of tilt
-                # LR4 (cascaded Butter(2)) for phase-linear crossover behavior
-                y_sum = Pedalboard([
-                    HighShelfFilter(cutoff_frequency_hz=6000.0, gain_db=+(_hf_tilt_db * 0.625), q=0.707),
-                    HighShelfFilter(cutoff_frequency_hz=8000.0, gain_db=+(_hf_tilt_db * 1.0), q=0.707)
-                ])(y_sum, sr)
-                print(f" [+] HF Tilt | +{_hf_tilt_db * 0.625:.2f}dB@6k +{_hf_tilt_db * 1.0:.2f}dB@8k (per-track opt-in)")
-        else:
-            print(" [+] HF Tilt | SKIPPED (hf_tilt_db=0.0 default)")
+    # 5c. Spectral tilt compensation: HF + presence level match vs reference
+    # ponytail: REDUCED from +2.0/+2.5 (V106.472) to +0.5/+0.8 (V106.473). The old +4.5dB combined
+    # boost sat inside the 4-14kHz fakeprint band (lofcz detector scan zone) and likely REINFORCED
+    # the codec artifact. Pulling ~3.7dB out of 6-8k is the last GRAVITY A/B. Re-verify on a passing
+    # track (ZERO/SIGNAL/ONE) before declaring this the global default.
+    # V106.499h24: moved to per-track OPT-IN via 'hf_tilt_db' style override (default 0.0 = OFF).
+    # RESEARCH (MasteringBOX, SageAudio, Gearspace): industry standard is to boost 10kHz+ for AIR,
+    # and CUT 3-8kHz if harsh — NOT boost 6-8kHz. The +0.5/+0.8 hardcode violates this convention
+    # and is applied uniformly without per-track need assessment. Measured impact on ZERO h13 = ~0.6 dB
+    # at 6-8k (negligible vs +7dB LUFS/BWE gain) but directionally wrong per research. Default OFF.
+    _hf_tilt_db = float(style.get("hf_tilt_db", 0.0))
+    if _hf_tilt_db > 0.0:
+        y_sum = Pedalboard([
+            HighShelfFilter(cutoff_frequency_hz=6000.0, gain_db=+(_hf_tilt_db * 0.625), q=0.707),
+            HighShelfFilter(cutoff_frequency_hz=8000.0, gain_db=+(_hf_tilt_db * 1.0), q=0.707)
+        ])(y_sum, sr)
+        print(f" [+] HF Tilt | +{_hf_tilt_db * 0.625:.2f}dB@6k +{_hf_tilt_db * 1.0:.2f}dB@8k (per-track opt-in)")
+    else:
+        print(" [+] HF Tilt | SKIPPED (hf_tilt_db=0.0 default)")
 
     # V106.499g A/B: AI2G_AB_TANH=1 skips the full-mix tape saturator
     if os.environ.get("AI2G_AB_TANH", "0") == "1":
@@ -2130,42 +2180,8 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
         y_sum = _de_amp(_y_shaped, sr)
         print(f" [+] Tape Saturator | Master-grade Analog Tape Emulator engaged (bias={_bias}, drive={_drive}, HF pre/de-emphasis 4kHz)")
         del _pre_amp, _de_amp, _y_temp, _bias, _drive, _y_shaped
-        # V106_research: Telemetry Stage Snapshot — post tape saturation
-        try:
-            _y_check = _ensure_channels_first(y_sum)
-            append_stage_snapshot(stage_snapshots, "post_tape_saturation", _y_check, SR)
-        except Exception as _:
-            pass
 
     # 6. Iterative LUFS & Hard Clipping
-        # 5d. Kick-Attack Percussive Transient Guard (Smack Attack / ShaperBox-Style)
-        if style.get("kick_transient_guard", True):
-            try:
-                _y_mono = 0.5 * (y_sum[0] + y_sum[1])
-                _onset_env = librosa.onset.onset_strength(y=_y_mono, sr=sr, aggregate=np.median)
-                _onsets = librosa.onset.onset_detect(onset_envelope=_onset_env, sr=sr, units='samples', backtrack=True)
-                
-                if len(_onsets) > 0:
-                    _att_mask = np.zeros(len(_y_mono), dtype=np.float32)
-                    _samp_10ms = int(0.010 * sr)
-                    _t_decay = np.exp(-np.linspace(0, 4.0, _samp_10ms))
-                    
-                    for _idx in _onsets:
-                        _end_idx = min(_idx + _samp_10ms, len(_y_mono))
-                        _att_mask[_idx:_end_idx] = np.maximum(_att_mask[_idx:_end_idx], _t_decay[:_end_idx - _idx])
-                    
-                    _sos_kick = signal.butter(2, [50, 250], 'bandpass', fs=sr, output='sos')
-                    _k_body_L = signal.sosfiltfilt(_sos_kick, y_sum[0])
-                    _k_body_R = signal.sosfiltfilt(_sos_kick, y_sum[1])
-                    
-                    _boost_lin = (10 ** (0.8 / 20.0)) - 1.0  # +0.8 dB attack
-                    y_sum[0] += _att_mask * _boost_lin * _k_body_L
-                    y_sum[1] += _att_mask * _boost_lin * _k_body_R
-                    print(f" [+] Kick Transient Guard | Restored +0.8 dB attack punch across {len(_onsets)} percussive beat onsets")
-                    del _att_mask, _t_decay, _sos_kick, _k_body_L, _k_body_R, _boost_lin
-            except Exception as _e_ktg:
-                print(f" [!] Kick Transient Guard bypassed: {_e_ktg}")
-
         # With safety trim disabled, converge directly to target; small post-trim fine-tune remains.
         lufs_target = style["target_lufs"]
         pre_master_lufs = meter.integrated_loudness(y_sum.astype(np.float64).T)
@@ -2269,11 +2285,6 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
         print(f" [+] Spatial Clamp | Spatial ratio {spatial_ratio:.2f} -> {spatial_target:.2f} (side reduced by {reduction_db:.1f} dB)")
     else:
         print(f" [+] Spatial Clamp | Spatial ratio {spatial_ratio:.2f}, no reduction needed")
-    # V106_research: Telemetry Stage Snapshot — post spatial clamp
-    try:
-        append_stage_snapshot(stage_snapshots, "post_spatial_clamp", _ensure_channels_first(y_sum), SR)
-    except Exception:
-        pass
 
     # V106.499: universal tail-HF guard — tames energetic outro/HF-shelf + sub/whistle
     # cascade after 5:50 without touching transient body. Auto-detect: if outro 8-16k RMS
@@ -2357,7 +2368,7 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
             print(f" [+] Phase Correction | Found {len(correction_bands)} bands below target {target_corr:+.3f}: " +
             ", ".join([f"{l}={c:+.3f}" for l, c in correction_bands]))
             live_phase = dict(phase_corr)  # Initialize tracker of live corrected phase values
-            edges = [20, 80, 250, 300, 600, 2000, 6000, 12000, 16000, 21000, 23900]
+            edges = [20, 80, 250, 300, 600, 2000, 6000, 12000, 16000, 21000, 23999]
             labels = [
             "sub_20_80", "low_mid_80_250", "mid_250_300", "lowmid_300_600",
             "upper_mid_600_2k",
@@ -2460,31 +2471,71 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
                         break
                 else:
                     print(f" [+] Phase Correction | Band: {band_label} hit MAX_PHASE_ITER without converging (r={band_corr:+.3f})")
-        # V106_research: Telemetry Stage Snapshot — post phase correction (after correction loop ends)
-        try:
-            append_stage_snapshot(stage_snapshots, "post_phase_correction", _ensure_channels_first(y_sum), SR)
-        except Exception:
-            pass
 
-
+    
     # V106.499h24: Optional M/S Side EQ — gentle HF shelf on SIDE channel only (no delay).
     # Adds HF air/width without 1kHz notch, mono-safe, zero phase artifacts.
-    # Per-track opt-in via style: "ms_eq": {"freq": 10000, "gain_db": 1.5, "q": 0.707}
-    # Defaults: freq=10000, gain=1.5, q=0.707
+    # Per-track opt-in via style: "ms_eq": [{"freq": 1000, "gain_db": -5.0, "q": 0.5}, ...]
     ms_eq_cfg = style.get("ms_eq")
     if ms_eq_cfg:
-        ms_eq_freq = ms_eq_cfg.get("freq", 10000.0)
-        ms_eq_gain_db = ms_eq_cfg.get("gain_db", 1.5)
-        ms_eq_q = ms_eq_cfg.get("q", 0.707)
         M = (y_sum[0] + y_sum[1]) / np.sqrt(2)
         S = (y_sum[0] - y_sum[1]) / np.sqrt(2)
-        sos_hs = signal.butter(2, ms_eq_freq, 'high', fs=sr, output='sos')
-        S_high = signal.sosfiltfilt(sos_hs, S)
-        gain_lin = 10 ** (ms_eq_gain_db / 20.0)
-        S_eq = S + (gain_lin - 1.0) * S_high
+        
+        nodes = ms_eq_cfg if isinstance(ms_eq_cfg, list) else [ms_eq_cfg]
+        S_eq = S.copy()
+        
+        for node in nodes:
+            ms_eq_freq = node.get("freq", 10000.0)
+            ms_eq_gain_db = node.get("gain_db", 1.5)
+            ms_eq_q = node.get("q", 0.707)
+            ms_eq_type = node.get("type", "high_shelf")
+            
+            if ms_eq_type == "peaking":
+                f0 = ms_eq_freq
+                fs = sr
+                Q = ms_eq_q
+                A = 10.0 ** (ms_eq_gain_db / 40.0)
+                w0 = 2.0 * np.pi * f0 / fs
+                alpha = np.sin(w0) / (2.0 * Q)
+                
+                b0 = 1.0 + alpha * A
+                b1 = -2.0 * np.cos(w0)
+                b2 = 1.0 - alpha * A
+                a0 = 1.0 + alpha / A
+                a1 = -2.0 * np.cos(w0)
+                a2 = 1.0 - alpha / A
+                
+                b = np.array([b0, b1, b2]) / a0
+                a = np.array([a0, a1, a2]) / a0
+                
+                sos_peaking = np.array([[b[0], b[1], b[2], 1.0, a[1], a[2]]], dtype=np.float64)
+                S_eq = signal.sosfiltfilt(sos_peaking, S_eq)
+                print(f" [+] M/S Side EQ | PEAKING {ms_eq_gain_db:+.1f}dB @ {ms_eq_freq:.0f}Hz Q={ms_eq_q:.3f} (RBJ biquad)")
+            else:
+                sos_hs = signal.butter(2, ms_eq_freq, 'high', fs=sr, output='sos')
+                S_high = signal.sosfiltfilt(sos_hs, S_eq)
+                gain_lin = 10 ** (ms_eq_gain_db / 20.0)
+                S_eq = S_eq + (gain_lin - 1.0) * S_high
+                print(f" [+] M/S Side EQ | {ms_eq_gain_db:+.1f}dB @ {ms_eq_freq:.0f}Hz Q={ms_eq_q:.3f} (high_shelf)")
+                
         y_sum[0] = (M + S_eq) / np.sqrt(2)
         y_sum[1] = (M - S_eq) / np.sqrt(2)
-        print(f" [+] M/S Side EQ | +{ms_eq_gain_db:.1f}dB @ {ms_eq_freq:.0f}Hz Q={ms_eq_q:.3f} (mono-safe, no notch)")
+
+        # Precision Final Post-Processing Alignment (post-MS EQ / post-Phase)
+        _curr_l = meter.integrated_loudness(y_sum.astype(np.float64).T)
+        _l_gap = style["target_lufs"] - _curr_l
+        if abs(_l_gap) > 0.02:
+            y_sum *= 10 ** (_l_gap / 20.0)
+
+        _tp_cap = float(style.get("true_peak_cap_db", 0.69))
+        _curr_tp = _true_peak_db(y_sum, sr)
+        if _curr_tp > _tp_cap:
+            _tp_trim = min(0.0, _tp_cap - _curr_tp)
+            y_sum *= 10 ** (_tp_trim / 20.0)
+
+        final_lufs = meter.integrated_loudness(y_sum.astype(np.float64).T)
+        final_true_peak_db = _true_peak_db(y_sum, sr)
+        final_sample_peak_db = _peak_db(y_sum)
 
 # V106.499g: Master-level true cosine fades and padding as the ABSOLUTE final step of DSP.
     # Confines all filter phase-ringing, BWE tail artifacts, and clipping distortion behind pure silence.
@@ -2500,11 +2551,6 @@ def process_sovereign_breathe_pipeline(y, sr, style, xray_full, stage_snapshots,
         
     pad = int(beat_dur * 2.0 * sr)
     y_sum = np.pad(y_sum, ((0, 0), (pad, pad)), mode='constant')
-    # V106_research: Telemetry Stage Snapshot — post fade + pad (final DSP exit point)
-    try:
-        append_stage_snapshot(stage_snapshots, "post_fade_pad", _ensure_channels_first(y_sum), SR)
-    except Exception:
-        pass
 
     mastering_meta = {
         "genre": style.get("genre", "UNKNOWN"),
@@ -2618,18 +2664,18 @@ def get_track_style_overrides(raw_source_path):
         track_key = "Track 1"
 
     styles = {
-        "Track 1": {"name": "ZERO", "genre": "Tech / Uplifting Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 4.5, "presence_shelf_db": 3.0, "brilliance_shelf_db": 2.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "true_peak_cap_db": 0.69, "spatial_target": 0.436, "hard_clip_db": -0.8, "phase_mode": "multiband", "master_shelf_gain_db": 0.0, "generation_hpf_hz": 15000.0, "hf_tilt_db": 3.0, "tape_drive": 1.35, "deshimmer_thr_db": 18.0, "ms_mid_lift_db": 2.0},
-        "Track 2": {"name": "SIGNAL", "genre": "Orchestral Tech Trance", "tempo_bpm": 138, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "peak_850_db": 3.5, "peak_1250_db": 2.5, "peak_1425_db": 3.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 3": {"name": "GRAVITY", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 3.0, "presence_shelf_db": 2.0, "brilliance_shelf_db": 1.5, "peak_850_db": 2.5, "peak_1k15_db": 4.5, "peak_1k2_db": 1.5, "peak_1k5_db": 4.5, "peak_1k575_db": 3.0, "peak_1k875_db": 4.5, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69, "ms_mid_lift_db": 0.0, "tape_drive": 1.35},
-        "Track 4": {"name": "TERRA", "genre": "Afro-Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 3.0, "presence_shelf_db": 2.0, "brilliance_shelf_db": 1.5, "tape_drive": 1.35, "haas_mode": "off", "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 5": {"name": "CIPHER", "genre": "Downtempo / Psybient / IDM", "tempo_bpm": 110, "target_lufs": -12.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "true_peak_cap_db": -0.3},
-        "Track 6": {"name": "NEON", "genre": "Tech / Glitch Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 7": {"name": "DAWN", "genre": "Big Room / Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 8": {"name": "FROST", "genre": "Deep Orchestral Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 9": {"name": "MYTH", "genre": "Cinematic Downtempo / Ancient Egyptian", "tempo_bpm": 135, "target_lufs": -12.0, "air_shelf_gain_db": 3.0, "donor_band_hz": [8000.0, 12000.0], "force_hf_injection": True, "skip_alias_gain_match": True, "intro_donor_leveler": True, "intro_window_sec": 145.0, "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": -0.3},
-        "Track 10": {"name": "ONE", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 138, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "force_hf_injection": True, "skip_alias_gain_match": True, "intro_donor_leveler": False, "intro_window_sec": 145.0, "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 11": {"name": "ORBIT", "genre": "Deep Progressive Tech Trance", "tempo_bpm": 135, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "phase_mode": "multiband", "target_corr": 0.0, "true_peak_cap_db": 0.69},
-        "Track 12": {"name": "ECHO", "genre": "Electric Guitar / Hard Metal", "tempo_bpm": 129, "target_lufs": -9.0, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.0, "true_peak_cap_db": 0.69}
+        "Track 1": {"name": "ZERO", "genre": "Tech / Uplifting Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 14000.0], "target_corr": 0.28, "true_peak_cap_db": 0.69, "spatial_target": 0.436, "hard_clip_db": -0.8, "phase_mode": "multiband", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.35, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 2.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 3.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 6.5},
+        "Track 2": {"name": "SIGNAL", "genre": "Orchestral Tech Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 14000.0], "target_corr": 0.28, "true_peak_cap_db": 0.69, "spatial_target": 0.436, "hard_clip_db": -0.8, "phase_mode": "multiband", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.35, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 2.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 3.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 6.5, "ms_eq": {"type": "peaking", "freq": 1000.0, "gain_db": -5.0, "q": 0.5}},
+        "Track 3": {"name": "GRAVITY", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 4": {"name": "TERRA", "genre": "Afro-Tech Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 14000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.45, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [3000, 5000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.35, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 2.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 3.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 6.5},
+        "Track 5": {"name": "CIPHER", "genre": "Downtempo / Psybient / IDM", "tempo_bpm": 110, "target_lufs": -10.50, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "hard_clip_db": -0.8, "true_peak_cap_db": -0.3, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [3000, 5000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.35, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 2.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 3.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 6.5},
+        "Track 6": {"name": "NEON", "genre": "Tech / Glitch Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 7": {"name": "DAWN", "genre": "Big Room / Tech Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 8": {"name": "FROST", "genre": "Deep Orchestral Tech Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "none", "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 9": {"name": "MYTH", "genre": "Cinematic Downtempo / Ancient Egyptian", "tempo_bpm": 135, "target_lufs": -10.50, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": -0.3, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 10": {"name": "ONE", "genre": "Orchestral Uplifting Trance", "tempo_bpm": 138, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "none", "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 11": {"name": "ORBIT", "genre": "Deep Progressive Tech Trance", "tempo_bpm": 135, "target_lufs": -8.40, "air_shelf_gain_db": 0.0, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.65, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 6.0, "bwe_taper_hz": 22500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 4.5, "mid_3k_carve_db": -4.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -3.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 8.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -4.5}},
+        "Track 12": {"name": "ECHO", "genre": "Electric Guitar / Hard Metal", "tempo_bpm": 129, "target_lufs": -8.40, "air_shelf_gain_db": -2.5, "donor_band_hz": [8000.0, 12000.0], "target_corr": 0.28, "spatial_target": 0.436, "true_peak_cap_db": 0.69, "hard_clip_db": -0.8, "phase_mode": "none", "haas_mode": "bandlimited", "haas_band_hz": [2000, 6000], "master_shelf_gain_db": 0.0, "crossover_hz": 15500.0, "source_lp_order": 2, "source_lp_zero_phase": True, "generation_hpf_hz": 14500.0, "generation_hpf_order": 2, "bwe_xo_hp_order": 2, "hf_tilt_db": 0.0, "tape_drive": 1.45, "hft_target_db": -85.0, "hft_noise_color": "pink", "force_hf_injection": True, "bwe_drive": 4.0, "bwe_taper_hz": 21500.0, "bwe_taper_order": 2, "bwe_env_floor": 0.08, "intro_donor_leveler": True, "intro_window_sec": 100.0, "skip_alias_gain_match": False, "allpass_depth": 0.35, "deshimmer_thr_db": 12.0, "specflat_reduction": 0.0, "pitch_shift_cents": 30.0, "pitch_shift_split_hz": 9000.0, "mid_1k_boost_db": 3.0, "mid_3k_carve_db": -3.5, "mid_3k_carve_freq_hz": 3100.0, "mid_3k_carve_q": 1.5, "mid_5k_carve_db": -2.0, "mid_5k_carve_freq_hz": 5050.0, "mid_5k_carve_q": 1.5, "dna_notches_enabled": True, "dna_notch_3k_max_db": 0.0, "dna_notch_13k_max_db": 4.0, "dna_notch_13k_q_cap": 1.35, "bwe_target_db_offset": 1.5, "ms_eq": {"type": "high_shelf", "freq": 3500.0, "gain_db": -3.0}}
     }
 
     # ponytail: all loud tracks now carry explicit -8.1 (no hidden bump loop). Quiet tracks (CIPHER/MYTH -12) unchanged.
@@ -2653,6 +2699,12 @@ def get_track_style_overrides(raw_source_path):
 # ═════════════════════════════════════════════════
 
 def process():
+    if not RAW_SOURCE:
+        raise SystemExit(
+            "FATAL: no --source argument given. Refusing to render. "
+            "Pass an explicit raw file, e.g. ai2grammy.py --source '01_RAWS/2. SIGNAL raw.wav'. "
+            "Silent default removed to prevent wrong-track renders (ZERO-poisoning bug)."
+        )
     style = get_track_style_overrides(RAW_SOURCE)
     
     print(f" [+] Genre Adaptation | Detected {style['track_key']} ({style['name']}) -> Genre: {style['genre']}")
@@ -2719,11 +2771,6 @@ def process():
             print(" [A/B] Wow/flutter SKIPPED (AI2G_AB_WOW=1)")
         else:
             y, _drift = absolute_human_drift_v2(y, SR, xray_full, factor=8)
-            # V106_research: Telemetry Stage Snapshot — post wow/flutter warp
-            try:
-                append_stage_snapshot(stage_snapshots, "post_wow_flutter", _ensure_channels_first(y), SR)
-            except Exception:
-                pass
 
         # V106.499h24: Haas delay — four modes available via style['haas_mode']:
         #   "bandlimited" (default): 0.5ms LEFT, HPF at 2kHz. Protects mono compatibility
@@ -2740,10 +2787,11 @@ def process():
         #     than using a Haas delay." Use for HF width without phase artifacts.
         #   "off": skip Haas entirely — fallback for tracks that don't need width.
         haas_mode = style.get("haas_mode", "bandlimited")
-        haas_shift = int(0.5 / 1000.0 * SR)
+        haas_delay_ms = float(style.get("haas_delay_ms", 0.5))
+        haas_shift = int(haas_delay_ms / 1000.0 * SR)
 
-        if haas_mode == "off":
-            print(" [+] Haas Delay | SKIPPED (haas_mode=off)")
+        if haas_mode in ("off", "none", "False", "disabled", False, None):
+            print(" [+] Haas Delay | SKIPPED (haas_mode=none/off)")
         elif haas_mode == "ms_eq":
             # M/S Side EQ — gentle high-shelf on SIDE channel ONLY (no delay).
             # Industry-standard M/S width technique (SOS-recommended).
@@ -2780,51 +2828,18 @@ def process():
             S = (y[0] - y[1]) / np.sqrt(2)
             haas_band = style.get("haas_band_hz", [6000, None])
             if haas_band[1] is None:
-                sos_haas_hpf = signal.butter(2, haas_band[0], 'high', fs=SR, output='sos')
+                sos_haas_hpf = signal.butter(4, haas_band[0], 'high', fs=SR, output='sos')
             else:
-                sos_haas_hpf = signal.butter(2, [haas_band[0], haas_band[1]], 'band', fs=SR, output='sos')
+                sos_haas_hpf = signal.butter(4, [haas_band[0], haas_band[1]], 'band', fs=SR, output='sos')
             S_high = signal.sosfiltfilt(sos_haas_hpf, S)
             S_delayed_high = np.zeros_like(S_high)
             S_delayed_high[haas_shift:] = S_high[:-haas_shift]
             # Low side (below HPF) stays undelayed; high side is delayed
             S_result = S - S_high + S_delayed_high
             # C: re-widen side HF after delay (compensate for spatial drop from M/S mode)
-            sos_hf_shelf = signal.butter(2, 6000.0, 'high', fs=SR, output='sos')
+            sos_hf_shelf = signal.butter(2, 8000.0, 'high', fs=SR, output='sos')
             S_hf = signal.sosfiltfilt(sos_hf_shelf, S_result)
             S_result = S_result + (10 ** (1.5 / 20.0) - 1.0) * S_hf
-
-            # D: Dynamic 2D Spatial Target Solver (600-6k Mid-Side Lift)
-            ms_mid_lift_db = float(style.get("ms_mid_lift_db", 0.0))
-            if ms_mid_lift_db == 0.0 and style.get("auto_2d_solver", True):
-                sos_solve = signal.butter(2, [600, 6000], 'bandpass', fs=SR, output='sos')
-                m_solve = signal.sosfiltfilt(sos_solve, M)
-                s_solve = signal.sosfiltfilt(sos_solve, S_result)
-                cur_ratio = np.sqrt(np.mean(s_solve**2) + 1e-12) / np.sqrt(np.mean(m_solve**2) + 1e-12)
-                target_ratio = 0.60
-                if cur_ratio < target_ratio and cur_ratio > 0.10:
-                    calc_lift = 20 * np.log10(target_ratio / cur_ratio)
-                    ms_mid_lift_db = float(np.clip(calc_lift, 0.0, 4.0))
-                    print(f" [+] Dynamic 2D Solver | Mid Spatial Ratio {cur_ratio:.3f} -> Auto Side Lift: +{ms_mid_lift_db:.2f} dB (600-6k)")
-
-            if ms_mid_lift_db != 0.0:
-                sos_mid_side = signal.butter(2, [600, 6000], 'bandpass', fs=SR, output='sos')
-                S_mid_band = signal.sosfiltfilt(sos_mid_side, S_result)
-                S_result = S_result + (10 ** (ms_mid_lift_db / 20.0) - 1.0) * S_mid_band
-                print(f" [+] M/S Mid Lift | +{ms_mid_lift_db:.1f}dB Side channel 600-6k bandpass (2D spatial match)")
-
-            # E: Side-Channel Dynamic De-Harshing (6k-12k) — protects ride cymbals & hi-hats on headphones
-            deharsh_thr_db = float(style.get("side_deharsh_thr_db", -24.0))
-            if deharsh_thr_db < 0.0:
-                sos_side_pres = signal.butter(2, [6000, 12000], 'bandpass', fs=SR, output='sos')
-                S_pres = signal.sosfiltfilt(sos_side_pres, S_result)
-                S_pres_rms = np.sqrt(np.mean(S_pres**2) + 1e-12)
-                S_pres_rms_db = 20 * np.log10(S_pres_rms)
-                if S_pres_rms_db > deharsh_thr_db:
-                    attenuation_db = float(np.clip(S_pres_rms_db - deharsh_thr_db, 0.0, 2.5))
-                    att_lin = 10 ** (-attenuation_db / 20.0)
-                    S_result = S_result - (1.0 - att_lin) * S_pres
-                    print(f" [+] Side De-Harshing | 6k-12k Side RMS {S_pres_rms_db:.2f} dB > thr {deharsh_thr_db:.1f} dB -> Attenuated peak splash by {attenuation_db:.2f} dB")
-
             y[0] = (M + S_result) / np.sqrt(2)
             y[1] = (M - S_result) / np.sqrt(2)
             _hb = f"{haas_band[0]}-{haas_band[1] if haas_band[1] else 'HP'}"
@@ -2835,44 +2850,49 @@ def process():
             y[0, :haas_shift] = 0.0
             print(f" [+] Haas Delay | 0.5ms LEFT channel, TEXTBOOK mode (no filter — mono-unsafe)")
         else:
-            # Bandlimited Haas (default): current V106.499h24 behavior
-            haas_band = style.get("haas_band_hz", [2000, None])  # [lo, hi]; hi=None => HPF at lo
+            # Bandlimited Haas: crossover split (low band stays undelayed, high band delayed)
+            haas_band = style.get("haas_band_hz", [3500, None])  # [lo, hi]; hi=None => HPF at lo
+            haas_gain_comp_db = float(style.get("haas_gain_comp_db", 0.35))
+            gain_mult = 10.0 ** (haas_gain_comp_db / 20.0)
             if haas_band[1] is None:
-                sos_haas_hpf = signal.butter(3, haas_band[0], 'high', fs=SR, output='sos')
+                sos_haas_lpf = signal.butter(2, haas_band[0], 'lp', fs=SR, output='sos')
+                sos_haas_hpf = signal.butter(2, haas_band[0], 'high', fs=SR, output='sos')
+                lo_l = signal.sosfiltfilt(sos_haas_lpf, y[0])
+                hi_l = signal.sosfiltfilt(sos_haas_hpf, y[0])
+                hi_l_del = np.zeros_like(hi_l)
+                hi_l_del[haas_shift:] = hi_l[:-haas_shift] * gain_mult
+                y[0] = lo_l + hi_l_del
             else:
-                sos_haas_hpf = signal.butter(3, [haas_band[0], haas_band[1]], 'band', fs=SR, output='sos')
-            delayed_ch = signal.sosfiltfilt(sos_haas_hpf, y[0])
-            y[0, haas_shift:] = delayed_ch[:-haas_shift].copy()
-            y[0, :haas_shift] = 0.0
+                # V106.500h24: 3-band complementary crossover split (Low < lo, Mid lo..hi delayed, High > hi)
+                # Preserves 500h12's proven time-domain Haas decorrelation (+6% Human lead) without destructive comb cancellation.
+                sos_haas_lp = signal.butter(2, haas_band[0], 'lp', fs=SR, output='sos')
+                sos_haas_bp = signal.butter(2, [haas_band[0], haas_band[1]], 'band', fs=SR, output='sos')
+                sos_haas_hp = signal.butter(2, haas_band[1], 'high', fs=SR, output='sos')
+                lo_l = signal.sosfiltfilt(sos_haas_lp, y[0])
+                mid_l = signal.sosfiltfilt(sos_haas_bp, y[0])
+                hi_l = signal.sosfiltfilt(sos_haas_hp, y[0])
+                mid_l_del = np.zeros_like(mid_l)
+                mid_l_del[haas_shift:] = mid_l[:-haas_shift] * gain_mult
+                y[0] = lo_l + mid_l_del + hi_l
             _hb = f"{haas_band[0]}-{haas_band[1] if haas_band[1] else 'HP'}"
-            print(f" [+] Haas Delay | 0.5ms LEFT channel band {_hb}Hz (bandlimited)")
+            print(f" [+] Haas Delay | {haas_delay_ms:.2f}ms LEFT channel band {_hb}Hz (gain comp: +{haas_gain_comp_db:.2f}dB for dead-center balance)")
 
         # V106.499h24: Deshimmer — suppress Suno AI birdies (5.1-7.2 kHz narrow artifacts)
-        # V106.499h24: Deshimmer — suppress Suno AI birdies (5.1-7.2 kHz narrow artifacts)
+        # Suno AI creates narrowband crystalline artifacts in 5-7 kHz that cause
         # the "caged/boxy" HF feel. deshimmer uses spectral flatness detection +
         # soft-knee attenuation to suppress these without damaging transients.
         # Integrated from TheApeMachine/deshimmer (MIT License).
         # Flag: AI2G_AB_DESH=1 skips deshimmer.
-        # V106.499h24: AI2G_AB_DESH=1 skips deshimmer AND style['deshimmer_thr_db'] > 50 disables it.
-        _desh_threshold = float(style.get("deshimmer_thr_db", 18.0))
-        _desh_disable = (os.environ.get("AI2G_AB_DESH", "0") == "1") or (_desh_threshold > 50.0)
-        if not _desh_disable:
+        if os.environ.get("AI2G_AB_DESH", "0") != "1":
             _dp = _DeshimmerParams()
-            append_stage_snapshot(stage_snapshots, "post_pre_lufs", y, SR, full_metrics=False)
-            print(f" [Deshimmer] effective thr_db={_desh_threshold} for {style.get('name', '?')}")
+            _dp.thr_db = float(style.get("deshimmer_thr_db", 18.0))  # ponytail: per-track threshold default 18, SIGNAL uses 12
+            print(f" [Deshimmer] effective thr_db={_dp.thr_db} for {style.get('name', '?')} (style.deshimmer_thr_db={style.get('deshimmer_thr_db', 'NOT SET')})")
             y, desh_meta = _deshimmer_process(y.T, SR, _dp)
-            # === Telemetry Stage Snapshot: post_deshimmer ===
-            y = y.T if y.ndim == 1 else y
-            append_stage_snapshot(stage_snapshots, "post_deshimmer", y, SR)
             pct = 100.0 * desh_meta['processed_frames'] / max(1, desh_meta['total_frames'])
             print(f" [+] Deshimmer | {desh_meta['processed_frames']}/{desh_meta['total_frames']} frames ({pct:.1f}%)")
         else:
             desh_meta = {'processed_frames': 0, 'total_frames': 0}
-            append_stage_snapshot(stage_snapshots, "post_deshimmer_skipped", _ensure_channels_first(y), SR)
-            print(f" [A/B] Deshimmer SKIPPED (style.deshimmer_thr_db={_desh_threshold}, threshold>50 OR AI2G_AB_DESH=1)")
-
-        # === Telemetry Stage Snapshot: post_grid_detach ===
-        append_stage_snapshot(stage_snapshots, "post_grid_detach", _ensure_channels_first(y), SR)
+            print(" [A/B] Deshimmer SKIPPED (AI2G_AB_DESH=1)")
 
         # V106.499h32 Option H2: Non-integer resample grid detachment
         # Research: Dolby ICASSP 2021 — Suno's decoder upsampling creates periodic imaging
@@ -2903,37 +2923,37 @@ def process():
                     y = np.concatenate([y, _pad], axis=1 if y.ndim == 2 else 0)
             print(f" [+] Grid Detach | 48k→48001→48k non-integer resample (spectral grid shifted, pitch +0.0021 st)")
 
-        # Pitch shift - bass-protected split (OLD clean-master V106_452 method, restored V106.499g)
-        # Split at PITCH_SHIFT_SPLIT_HZ (9000Hz = shift only above 9kHz, protect bass/kick body),
-        # Butterworth(4) LP+HP, per-channel librosa pitch_shift with scale=True. This is exactly what V106_452 used.
-        # The 9kHz/LR4/no-scale split we tried created a stationary ~10010Hz phase-vocoder artifact
-        # (glassy on laptop speakers) that the old master never had.
-        # V106.499g A/B: AI2G_AB_PITCH=1 skips pitch-shift entirely.
-        # V106.499h24 RETRACTED: pure resampling pitch shift broke time-alignment, causing "two tracks"
-        # artifact (resample_poly changes length, scale=True issue). Reverted to librosa default.
+        # Pitch shift - bass-protected split (GOLDEN master 124244 method)
+        # Split at 9000Hz (Butterworth 4th-order): protects 100% of low-end, bass, and presence below 9kHz.
+        # Both L & R channels are shifted equally to preserve the wide, natural stereo spatial ratio (0.436).
         if PITCH_SHIFT_CENTS != 0 and os.environ.get("AI2G_AB_PITCH", "0") != "1":
-            n_steps = PITCH_SHIFT_CENTS / 100.0  # cents to semitones
-            split_hz = PITCH_SHIFT_SPLIT_HZ
-            print(f" [+] Pitch Shift | {PITCH_SHIFT_CENTS:+.0f} cents above {split_hz}Hz ({n_steps:+.3f} semitones, Butter(4) split, scale=True)...")
-            sos_lp = signal.butter(4, split_hz, 'low', fs=SR, output='sos')
-            sos_hp = signal.butter(4, split_hz, 'high', fs=SR, output='sos')
-            low_band = signal.sosfiltfilt(sos_lp, y, axis=1)
-            high_band = signal.sosfiltfilt(sos_hp, y, axis=1)
-            high_shifted_ch = []
-            for ch in range(high_band.shape[0]):
-                shifted = librosa.effects.pitch_shift(high_band[ch], sr=SR, n_steps=n_steps, scale=True)
+            _cents = float(style.get("pitch_shift_cents", PITCH_SHIFT_CENTS))
+            if _cents != 0:
+                n_steps = _cents / 100.0  # cents to semitones
+                split_hz = float(style.get("pitch_shift_split_hz", PITCH_SHIFT_SPLIT_HZ))
+                print(f" [+] Pitch Shift | {_cents:+.0f} cents above {split_hz:.0f}Hz on Mid channel only ({n_steps:+.3f} st, Butter(4), scale=True)...")
+                sos_lp = signal.butter(4, split_hz, 'low', fs=SR, output='sos')
+                sos_hp = signal.butter(4, split_hz, 'high', fs=SR, output='sos')
+                low_band = signal.sosfiltfilt(sos_lp, y, axis=1)
+                high_band = signal.sosfiltfilt(sos_hp, y, axis=1)
+                
+                # Mid/Side decomposition: pitch-shift Mid only to preserve 100% Side phase purity
+                mid_high = 0.5 * (high_band[0] + high_band[1])
+                side_high = 0.5 * (high_band[0] - high_band[1])
+                shifted_mid = librosa.effects.pitch_shift(mid_high, sr=SR, n_steps=n_steps, scale=True)
                 target_len = high_band.shape[1]
-                if shifted.shape[0] > target_len:
-                    shifted = shifted[:target_len]
-                elif shifted.shape[0] < target_len:
-                    shifted = np.pad(shifted, (0, target_len - shifted.shape[0]), mode='constant')
-                high_shifted_ch.append(shifted)
-            high_shifted = np.stack(high_shifted_ch, axis=0)
-            y = low_band + high_shifted
-            append_stage_snapshot(stage_snapshots, "post_pitch_shift", y, SR)
-            print(f" [+] Pitch Shift | Applied (bass-protected, Butter(4) @9000Hz, scale=True)")
+                if shifted_mid.shape[0] > target_len:
+                    shifted_mid = shifted_mid[:target_len]
+                elif shifted_mid.shape[0] < target_len:
+                    shifted_mid = np.pad(shifted_mid, (0, target_len - shifted_mid.shape[0]), mode='constant')
+                
+                # Reconstruct L/R
+                high_shifted = np.stack([shifted_mid + side_high, shifted_mid - side_high], axis=0)
+                y = low_band + high_shifted
+                del low_band, high_band, high_shifted, mid_high, side_high, shifted_mid
+                gc.collect()
+                print(f" [+] Pitch Shift | Applied to Mid-channel only >{split_hz:.0f}Hz (100% Side Phase Pure, Bass Protected)")
         else:
-            append_stage_snapshot(stage_snapshots, "post_pitch_shift_skipped", y, SR)
             print(" [A/B] Pitch Shift SKIPPED (AI2G_AB_PITCH=1)")
 
         print(" [+] Sovereign Mode | Engaging pure Sovereign Breathe mastering engine (V61.0)...")
@@ -2954,6 +2974,237 @@ def process():
             "drumsep": {"enabled": False, "reason": "mvsep_disabled"}
         }
 
+        # V106.499h38: Allpass Phase Randomization (scatter deconvolution micro-peaks in 8-21kHz)
+        # Research: arxiv 2506.19108 — AI music detectors flag periodic spectral micro-peaks from
+        # transposed-convolution upsampling. These peaks are phase-coherent across the spectrum.
+        # Allpass filters pass all frequencies at unity gain but shift phase arbitrarily.
+        # By applying a slowly-varying first-order allpass to the HF band, we scatter the phase
+        # of these micro-peaks without changing ANY magnitude content. The detector sees the same
+        # spectral envelope but loses the phase-coherent peak pattern it was trained on.
+        if float(style.get("allpass_depth", 0.0)) > 0.0 and os.environ.get("AI2G_AB_ALLPASS", "0") != "1":
+            _ap_rng = np.random.default_rng(_AI2G_SEED_INT + 99)
+            _ap_n = y_sum.shape[1] if y_sum.ndim == 2 else y_sum.shape[0]
+            # Band-split: isolate everything above 8000Hz up to Nyquist (24kHz)
+            # Highpass filter (HPF) at 8kHz is the mathematically perfect and stable way to catch 100% of the upper band
+            _ap_sos_hp = signal.butter(4, 8000, 'high', fs=SR, output='sos')
+            _ap_sos_lp = signal.butter(4, 8000, 'lp', fs=SR, output='sos')
+            _ap_hf = signal.sosfiltfilt(_ap_sos_hp, y_sum, axis=1)
+            _ap_lo = signal.sosfiltfilt(_ap_sos_lp, y_sum, axis=1)
+            
+            # V106.499h40: Transient-Gated Phase Jitter (Pristine Transients & Zero Griddiness)
+            # STFT phase rotation can smear transients (causing "griddy" vertical frames and pre-echo).
+            # The perfectionist approach is a transient-gated, slow-drifting phase jitter.
+            # 1. During transient spikes (kicks, claps, pluck onsets), we set phase depth to 0.0,
+            #    preserving perfect transient punch and sample-to-sample phase continuity.
+            # 2. During sustained segments, we apply a gentle phase jitter (default 0.15 * pi = ~27 degrees)
+            #    which is completely invisible on high-res spectrograms but breaks Suno's upsampling tells.
+            _ap_block = 1024
+            _ap_hop = 512
+            _ap_out_hf = np.zeros_like(_ap_hf)
+            _ap_window = np.hanning(_ap_block)
+            _ap_phase_mask = _ap_rng.uniform(-np.pi, np.pi, _ap_block // 2 + 1)
+            _ap_prev_phase = np.zeros_like(_ap_phase_mask)
+            _ap_rms_list = []
+            
+            for _ap_i in range(0, _ap_n - _ap_block, _ap_hop):
+                _ap_start = _ap_i
+                _ap_end = _ap_i + _ap_block
+                
+                # Track energy of Left channel for transient detection
+                if _ap_hf.ndim == 2:
+                    _block_ref = _ap_hf[0, _ap_start:_ap_end]
+                else:
+                    _block_ref = _ap_hf[_ap_start:_ap_end]
+                
+                _ap_rms = np.sqrt(np.mean(_block_ref ** 2)) + 1e-12
+                _ap_rms_list.append(_ap_rms)
+                
+                # Transient-gating logic: compare current block RMS to median of the last 20 blocks
+                _local_history = _ap_rms_list[-20:]
+                _med_rms = np.median(_local_history) if len(_local_history) > 0 else _ap_rms
+                
+                # If block energy spikes above 1.8x median, it is a transient onset
+                _is_transient = (_ap_rms > 1.8 * _med_rms)
+                # V106.499h40: Relative silence gate — skip allpass when block energy is
+                # below 15% of the track's median HF RMS. This catches quiet orchestral
+                # passages (not just digital silence) where phase rotation would create
+                # visible spectral structure in the noise floor. Prevents griddiness-in-silence.
+                _is_silence = (_ap_rms < 0.15 * _med_rms) if _med_rms > 0 else False
+                _current_depth = 0.0 if (_is_transient or _is_silence) else float(style.get("allpass_depth", 0.15))
+                
+                # Slowly evolving phase mask
+                _ap_cur_phase = _ap_prev_phase * 0.99 + _ap_phase_mask * 0.01
+                _ap_prev_phase = _ap_cur_phase
+                _ap_rot = _ap_cur_phase * _current_depth
+                
+                for ch in range(_ap_hf.shape[0] if y_sum.ndim == 2 else 1):
+                    if y_sum.ndim == 2:
+                        _ap_block_data = _ap_hf[ch, _ap_start:_ap_end] * _ap_window
+                    else:
+                        _ap_block_data = _ap_hf[_ap_start:_ap_end] * _ap_window
+                        
+                    _ap_spec = np.fft.rfft(_ap_block_data)
+                    _ap_spec_rot = _ap_spec * np.exp(1j * _ap_rot)
+                    _ap_out_block = np.fft.irfft(_ap_spec_rot, n=_ap_block)
+                    
+                    if y_sum.ndim == 2:
+                        _ap_out_hf[ch, _ap_start:_ap_end] += _ap_out_block * _ap_window
+                    else:
+                        _ap_out_hf[_ap_start:_ap_end] += _ap_out_block * _ap_window
+                        
+            # Normalize for overlap-add windowing gain
+            _ap_ola_count = np.zeros(_ap_n, dtype=np.float64)
+            _ap_one_win = _ap_window ** 2
+            for _ap_i in range(0, _ap_n - _ap_block, _ap_hop):
+                _ap_ola_count[_ap_i:_ap_i + _ap_block] += _ap_one_win
+            _ap_ola_count = np.maximum(_ap_ola_count, 1e-12)
+            for ch in range(_ap_out_hf.shape[0] if y_sum.ndim == 2 else 1):
+                if y_sum.ndim == 2:
+                    _ap_out_hf[ch] /= _ap_ola_count[:_ap_out_hf.shape[1]]
+                else:
+                    _ap_out_hf /= _ap_ola_count[:_ap_out_hf.shape[0]]
+                    
+            y_sum = _ap_lo + _ap_out_hf
+            del _ap_hf, _ap_lo, _ap_out_hf, _ap_phase_mask, _ap_prev_phase, _ap_window, _ap_ola_count
+            gc.collect()
+            print(" [+] Allpass Phase | Transient-Gated Phase Jitter @ 8-24kHz (Pristine transients, zero griddiness)")
+        else:
+            print(" [A/B] Allpass Phase SKIPPED (AI2G_AB_ALLPASS=1)")
+
+        # V106.500h23: Organic HF Spectral Flux (amplitude-only temporal breathing, 8-16kHz)
+        # Clean replacement for notch-based spectral texture: real performances have temporal
+        # variation in the air band (performance dynamics, room, mic movement); Suno's 8-16kHz
+        # "digital haze" is temporally flat. SubmitHub's Spectral model reads log-mel temporal
+        # deltas, so gentle envelope-following level modulation of the air band adds the human
+        # temporal-flux cue WITHOUT fixed notches (no comb lines on Spek), WITHOUT phase change
+        # (amplitude-only => transients/Temporal preserved), and WITHOUT static noise (no pink
+        # rectangle tell). Depth in dB via style key hf_flux_db (0.0 = OFF).
+        _hf_flux_db = float(style.get("hf_flux_db", 0.0))
+        if _hf_flux_db > 0.0 and os.environ.get("AI2G_AB_HFFLUX", "0") != "1":
+            _fx_sos = signal.butter(4, [8000.0, 16000.0], 'band', fs=SR, output='sos')
+            _fx_band = signal.sosfiltfilt(_fx_sos, y_sum, axis=1)
+            _fx_n = y_sum.shape[1] if y_sum.ndim == 2 else y_sum.shape[0]
+            _fx_t = np.arange(_fx_n) / SR
+            # Slow organic multi-LFO breathing (0.11-0.37 Hz, incommensurate rates)
+            _fx_lfo = (np.sin(2*np.pi*0.11*_fx_t) + np.sin(2*np.pi*0.23*_fx_t + 1.3) +
+                       np.sin(2*np.pi*0.37*_fx_t + 2.1)) / 3.0
+            # Envelope-following: flux scales with the music's own dynamics (breathes WITH the track)
+            _fx_abs = np.abs(y_sum[0]) if y_sum.ndim == 2 else np.abs(y_sum)
+            _fx_win = max(int(0.250 * SR), 1)
+            _fx_env = np.convolve(_fx_abs, np.ones(_fx_win) / _fx_win, mode='same')
+            _fx_env = np.clip(_fx_env / (np.percentile(_fx_env, 95) + 1e-8), 0.0, 1.0)
+            _fx_depth_lin = 10.0 ** (_hf_flux_db / 20.0) - 1.0
+            _fx_gain = 1.0 + _fx_depth_lin * _fx_lfo * (0.35 + 0.65 * _fx_env)
+            y_sum = y_sum + _fx_band * (_fx_gain - 1.0)
+            del _fx_band, _fx_lfo, _fx_env, _fx_gain, _fx_abs
+            gc.collect()
+            print(f" [+] HF Spectral Flux | {_hf_flux_db:.1f} dB organic breathing @ 8-16kHz (amplitude-only, envelope-following, no notches)")
+        else:
+            print(" [A/B] HF Spectral Flux SKIPPED (hf_flux_db=0 or AI2G_AB_HFFLUX=1)")
+
+        # V106.499h41 : Spectral Flattening — iZotope RX-style magnitude de-emphasis
+                    # (arxiv 2506.19108, RX De-ess docs): Suno RVQ codec creates quasi-periodic amplitude
+                    # peaks in the 8-16kHz band visible as horizontal striations. Allpass scatters phase
+                    # but doesn't reduce magnitude. This module targets ONLY the periodic peaks, leaving
+                    # the flat parts between peaks intact (different from broadband EQ which would flatten
+                    # the music too).
+                    # Algorithm: STFT on the 8-16kHz band, find local median magnitude per time frame,
+                    # reduce bins that exceed median*peak_threshold by reduction_fraction*(bin-median).
+                    # Phase is preserved completely — only magnitude modified.
+                    # Flag: AI2G_AB_SPECFLAT=1 skips this stage.
+        if os.environ.get("AI2G_AB_SPECFLAT", "0") != "1":
+            _sf_peak_threshold = float(style.get("specflat_peak_threshold", 1.35))  # bin must be >= 1.35x median
+            _sf_reduction = float(style.get("specflat_reduction", 0.55))  # reduce excess by 55%
+            _sf_lo_hz = 8000.0
+            _sf_hi_hz = 16000.0
+            _sf_nfft = 4096
+            _sf_hop = 1024
+            
+            # Append to a log instead of stdout for stage tracking
+            _sf_peak_above_count = 0
+            _sf_total_bins = 0
+            
+            for _sf_ch in range(y_sum.shape[0]):
+                _sf_y = y_sum[_sf_ch]
+                # STFT
+                _sf_f, _sf_t, _sf_Z = signal.stft(_sf_y, fs=SR, nperseg=_sf_nfft, noverlap=_sf_nfft - _sf_hop)
+                _sf_mag = np.abs(_sf_Z)
+                _sf_phase = np.angle(_sf_Z)
+                
+                # Find band indices
+                _sf_band_mask = (_sf_f >= _sf_lo_hz) & (_sf_f <= _sf_hi_hz)
+                _sf_band_idx = np.where(_sf_band_mask)[0]
+                
+                # Per time frame compute median of band magnitudes
+                _sf_band_mag = _sf_mag[_sf_band_idx, :]
+                _sf_frame_median = np.median(_sf_band_mag, axis=0)  # shape (n_frames,)
+                # Broadcast median to (n_bins_in_band, n_frames)
+                _sf_median_2d = np.broadcast_to(_sf_frame_median[np.newaxis, :], _sf_band_mag.shape)
+                
+                # Find bins exceeding median * peak_threshold
+                _sf_excess_mask = _sf_band_mag > (_sf_median_2d * _sf_peak_threshold)
+                _sf_peak_above_count += int(np.sum(_sf_excess_mask))
+                _sf_total_bins += _sf_band_mag.size
+                
+                # Compute new magnitude: pull toward median by reduction_fraction * (bin - median)
+                _sf_band_mag_new = np.where(
+                    _sf_excess_mask,
+                    _sf_band_mag - _sf_reduction * (_sf_band_mag - _sf_median_2d),
+                    _sf_band_mag
+                )
+                
+                # Reconstruct complex spectrum
+                _sf_mag_full = _sf_mag.copy()
+                _sf_mag_full[_sf_band_idx, :] = _sf_band_mag_new
+                _sf_Z_full = _sf_mag_full * np.exp(1j * _sf_phase)
+                
+                # ISTFT
+                _, _sf_y_new = signal.istft(_sf_Z_full, fs=SR, nperseg=_sf_nfft, noverlap=_sf_nfft - _sf_hop)
+                # Truncate / pad to original length
+                if len(_sf_y_new) > len(_sf_y):
+                    _sf_y_new = _sf_y_new[:len(_sf_y)]
+                elif len(_sf_y_new) < len(_sf_y):
+                    _sf_y_new = np.pad(_sf_y_new, (0, len(_sf_y) - len(_sf_y_new)))
+                y_sum[_sf_ch] = _sf_y_new
+                del _sf_Z, _sf_Z_full, _sf_mag, _sf_mag_full, _sf_band_mag, _sf_band_mag_new, _sf_phase, _sf_median_2d, _sf_frame_median, _sf_excess_mask
+            gc.collect()
+            _sf_pct = 100.0 * _sf_peak_above_count / max(_sf_total_bins, 1)
+            print(f" [+] Spectral Flattening | {1000*_sf_lo_hz:.0f}-{1000*_sf_hi_hz:.0f}Hz | peak_thr={_sf_peak_threshold:.2f} reduction={_sf_reduction:.0%} | attacked {_sf_pct:.1f}% of band bins")
+        else:
+            print(" [A/B] Spectral Flattening SKIPPED (AI2G_AB_SPECFLAT=1)")
+
+        # V106.499h39 : Side-Channel HF Saturation + Rolloff — Research-backed Suno Artifact Masking
+        # (intrect.io, 2026): RVQ codec residuals are wider in stereo field than music content.
+        # Applying mild saturation to side channel only masks metallic shimmer without flattening
+        # center image. Side-only LPF at 16kHz removes checkerboard upsampling tell.
+        # Flag: AI2G_AB_SIDESAT=1 skips this stage.
+        if os.environ.get("AI2G_AB_SIDESAT", "1") == "0":
+            # Split to mid/side
+            _mid = (y_sum[0] + y_sum[1]) / 2.0
+            _side = (y_sum[0] - y_sum[1]) / 2.0
+
+            # Saturation: tanh drive on side channel only (0.25 = gentle, won't distort transients)
+            _side_sat_drive = 0.25
+            _side_sat = np.tanh(_side * _side_sat_drive) / _side_sat_drive
+            # Blend: 40% saturated side + 60% original (subtle masking, preserves musical width)
+            _side_blend = _side_sat * 0.4 + _side * 0.6
+
+            # Side-only LPF at 16kHz: removes Suno checkerboard upsampling tell (12-16kHz)
+            # 3rd-order Butterworth, gentle slope — keeps 12-15kHz musical air intact
+            _side_lpf_sos = signal.butter(3, 16000, 'lp', fs=SR, output='sos')
+            _side_filtered = signal.sosfiltfilt(_side_lpf_sos, _side_blend)
+
+            # Recombine to stereo
+            y_sum[0] = _mid + _side_filtered
+            y_sum[1] = _mid - _side_filtered
+
+            del _mid, _side, _side_sat, _side_blend, _side_filtered
+            gc.collect()
+            print(" [+] Side-Channel HF | Gentle saturation + 16kHz LPF on SIDE only (mono-safe)")
+        else:
+            print(" [A/B] Side-Channel HF SKIPPED (AI2G_AB_SIDESAT=1)")
+
+        # V106.499h33 Option H: Adaptive HF Texture & Dynamic Delta Matching (POST-MASTER)
         # V106.499h33 Option H: Adaptive HF Texture & Dynamic Delta Matching (POST-MASTER)
         # Applied as the absolute final step before export, after all limiters, wow/flutter,
         # and pitch-shifting are completed. This guarantees:
@@ -2974,15 +3225,19 @@ def process():
                 _min_rms = min(float(np.sqrt(np.mean(_y_mono[i*_block_sz:(i+1)*_block_sz]**2) + 1e-12)) for i in range(_n_blks))
             _min_rms_db = 20.0 * np.log10(_min_rms + 1e-12)
             
-            # B. Compare with Target RMS (-102.0 dBFS AES-17 Master Dither Standard)
-            _target_db = -102.0
-            _target_lin = 10.0 ** (_target_db / 20.0)
-            if _target_lin > _min_rms:
-                _delta_target_lin = np.sqrt(_target_lin**2 - _min_rms**2)
-                _delta_target_db = 20.0 * np.log10(_delta_target_lin + 1e-12)
-            else:
+            # B. Compare with Target RMS (configurable via style table; defaults to 0.0 = OFF)
+            _target_db = float(style.get("hft_target_db", 0.0))
+            if _target_db == 0.0 or _target_db <= -100.0 or _target_db > -10.0:
                 _delta_target_lin = 0.0
-                _delta_target_db = -120.0  # Silent
+                _delta_target_db = -120.0
+            else:
+                _target_lin = 10.0 ** (_target_db / 20.0)
+                if _target_lin > _min_rms:
+                    _delta_target_lin = np.sqrt(_target_lin**2 - _min_rms**2)
+                    _delta_target_db = 20.0 * np.log10(_delta_target_lin + 1e-12)
+                else:
+                    _delta_target_lin = 0.0
+                    _delta_target_db = -120.0  # Silent
                 
             if _delta_target_lin > 0.0:
                 # C. Compute dynamic envelope of the master track (smoothed over 50ms)
@@ -2991,9 +3246,15 @@ def process():
                 _env_smooth = np.convolve(_abs_y, np.ones(_win_size) / _win_size, mode='same')
                 _env_norm = np.clip(_env_smooth / (np.percentile(_env_smooth, 95) + 1e-8), 0.0, 1.0)
                 
-                # D. Generate Full-Spectrum Broadband Noise (HP @ 40Hz, AES-compliant)
+                # D. Generate Base Noise (configurable color: white or pink/recording-chain matched)
+                _noise_color = style.get("hft_noise_color", "white")
                 _hf = _rng.standard_normal(n_s).astype(np.float32)
-                _sos_hf = signal.butter(2, 40, 'high', fs=SR, output='sos')
+                if _noise_color == "pink":
+                    # Paul Kellet pink noise IIR: -3dB/octave slope (human/recording-chain matched)
+                    _pink_b = np.array([0.049922035, -0.095993537, 0.050612699, -0.004408786], dtype=np.float64)
+                    _pink_a = np.array([1.0, -2.494956002, 2.017265875, -0.522189400], dtype=np.float64)
+                    _hf = signal.lfilter(_pink_b, _pink_a, _hf)
+                _sos_hf = signal.butter(2, [5000, 21000], 'bp', fs=SR, output='sos')
                 _hf = signal.sosfiltfilt(_sos_hf, _hf)
                 
                 # E. Apply slow random LFO (1-3 Hz) and dynamic envelope modulation
@@ -3017,26 +3278,13 @@ def process():
                     del _hf_r
                 else:
                     y_sum += _hf
-                print(f" [+] Full-Spectrum Dither | Post-Master Measured source noise: {_min_rms_db:.1f} dBFS | Injecting broadband delta: {_delta_target_db:.1f} dBFS (-102dB target)")
+                print(f" [+] HF Texture | Post-Master Measured source noise: {_min_rms_db:.1f} dBFS | Injecting precise delta: {_delta_target_db:.1f} dBFS (dynamic envelope modulated)")
                 del _hf, _sos_hf, _lfo, _t, _abs_y, _win_size, _env_smooth, _env_norm
             else:
-                print(f" [+] Full-Spectrum Dither | Post-Master SKIPPED (Measured source noise {_min_rms_db:.1f} dBFS is already louder than target {_target_db:.1f} dBFS)")
+                print(f" [+] HF Texture | Post-Master SKIPPED (Measured source noise {_min_rms_db:.1f} dBFS is already louder than target {_target_db:.1f} dBFS)")
             
-            del _y_mono, _block_sz, _n_blks, _min_rms, _min_rms_db, _target_db, _target_lin, _delta_target_lin, _delta_target_db
+            del _y_mono, _block_sz, _n_blks, _min_rms, _min_rms_db, _target_db, _delta_target_lin, _delta_target_db
             gc.collect()
-
-        # Precision Post-Master LUFS Lock: Final alignment to style target at the very end of process()
-        try:
-            meter = pyloudnorm.Meter(SR)
-            _post_lufs = meter.integrated_loudness(y_sum.T)
-            _target_lufs = style.get("target_lufs", -8.40)
-            _lufs_diff = _target_lufs - _post_lufs
-            if abs(_lufs_diff) > 0.05:
-                _lufs_gain = 10.0 ** (_lufs_diff / 20.0)
-                y_sum *= _lufs_gain
-                print(f" [+] Precision LUFS Lock | Trimming {_lufs_diff:+.2f} dB -> Final Master LUFS: {_target_lufs:.2f}")
-        except Exception as _e_lufs:
-            print(f" [!] Precision LUFS Lock bypassed: {_e_lufs}")
 
         final_metrics = _stage_metrics(y_sum, SR, return_psd=True, return_air_texture=True)
 
