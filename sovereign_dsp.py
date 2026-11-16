@@ -2,6 +2,13 @@
 # THE APEX MERGE: 99% Temporal Backbone + 90% Spectral Hamza Exciter (Trance Tuned)
 # Refactored under YAGNI Ponytail Protocol (V106.292)
 import os, sys, subprocess, json, time as _time, tempfile, shutil, traceback
+# ponytail: DETERMINISM PINS set BEFORE numpy/scipy/librosa import so BLAS/MKL/FFT backends
+# read them at library load time. Previously set after import, which left threading unconstrained.
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+os.environ["NUMEXPR_NUM_THREADS"] = "1"
+os.environ["PYTHONHASHSEED"] = "0"  # note: only effective when set before interpreter start; harmless otherwise
 # V106.499 A/B harness: hard-set diagnostic bypasses here (NOT via Colab env — user directive).
 # AI2G_AB_PHASE=1 => skip phase-correction loop. AI2G_AB_BWE=1 => skip BWE injection.
 # AI2G_AB_HAAS=1 => skip Haas. Set "" to disable. Only ONE active per A/B run.
@@ -101,11 +108,7 @@ gc.collect()
 # A/B tests are reproducible. Seed is now a parameter (AI2G_SEED env, default "0") so we
 # can sweep seeds to measure RNG variance contribution to score. Upgrade path: if Colab
 # still drifts at fixed seed, set torch.use_deterministic=True.
-os.environ["OMP_NUM_THREADS"] = "1"
-os.environ["OPENBLAS_NUM_THREADS"] = "1"
-os.environ["MKL_NUM_THREADS"] = "1"
-os.environ["NUMEXPR_NUM_THREADS"] = "1"
-os.environ["PYTHONHASHSEED"] = "0"
+# (Thread/hash pins moved above imports in V106.500h46.)
 # Seed parameterization: AI2G_SEED selects the RNG draw (default 0 = legacy deterministic).
 _AI2G_SEED = os.environ.get("AI2G_SEED", "0")
 try:
