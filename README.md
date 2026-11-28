@@ -5,6 +5,8 @@
   <i>Powered by the AI2Grammy Mastering Core</i>
 </p>
 
+**Quickstart guide:** A written parameter reference, three run paths and ready presets for this engine, plus a real before/after master, are in the [Sovereign-DSP Quickstart Pack](https://geneed.gumroad.com/l/rglajb).
+
 <p align="center">
   <img src="https://img.shields.io/badge/VERSION-61.0--SOVEREIGN-gold?style=for-the-badge&logo=python" alt="Version 61.0"/>
   <img src="https://img.shields.io/badge/AUDIO_DSP-PHASE--LINEAR-blue?style=for-the-badge&logo=soundwave" alt="DSP"/>
