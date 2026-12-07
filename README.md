@@ -76,6 +76,24 @@ graph TD
 
 ---
 
+## Determinism receipt (2026-11-16)
+
+Same input, same flags, two independent runs on the pinned environment:
+both FLAC masters hash to the same SHA-256
+
+    7ba36322b828941d5361e14abfc102cd07328d5a3917f4a12a046391bcbb525b
+
+Input test tone (180 s stereo) SHA-256
+
+    5197024de41b83a8e645a74fc61b9b74f47367a7dabd0bd6205c2e3e8f7ed82a
+
+X-Ray report text identical across both runs (diff empty); telemetry JSON
+461 fields, 0 differences. Scope: this proof is for one machine, fixed
+library versions and the same flag set; it does not claim cross-platform
+byte identity. Full report: receipts/2026-11-16_bit_identical/.
+
+---
+
 ## 🚀 Quickstart
 
 ### 1. Installation
