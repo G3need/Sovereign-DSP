@@ -1,0 +1,652 @@
+{
+  "version": "V106_500h45__det_source_MB0015_s0_ws0",
+  "scores_target": {
+    "spectral": 90,
+    "temporal": 99
+  },
+  "processing_window": {
+    "enabled": false,
+    "method": "full_track",
+    "requested_seconds": 90.0,
+    "window_seconds": 90.0,
+    "selected_start_seconds": 0.0,
+    "selected_end_seconds": 90.0,
+    "hop_seconds": 1.0,
+    "rms_db": -15.6899995803833
+  },
+  "stage_snapshots": [
+    {
+      "label": "input_source_raw",
+      "lufs": -12.62,
+      "rms_db": -14.3100004196167,
+      "peak_db": -1.940000057220459,
+      "crest_factor_db": 12.369999885559082,
+      "spatial_ratio": 0.037,
+      "phase_corr_300hz_plus": 0.9936,
+      "multiband_phase_corr": {
+        "sub_20_80": 0.9999894998607781,
+        "low_mid_80_250": 0.9995525510199061,
+        "mid_250_300": 0.9449808197120099,
+        "lowmid_300_600": 0.999903878363815,
+        "upper_mid_600_2k": 0.8770983501933639,
+        "presence_2k_6k": 0.9957557654244021,
+        "brilliance_6k_12k": 0.9347386339840374,
+        "air_12k_16k": 0.9491841929923223,
+        "bwe_16k_21k": 0.8508872208636268,
+        "nyquist_21k_24k": 0.858836670402913
+      },
+      "bands_db": {
+        "sub_20_80": -42.41,
+        "bass_80_250": -58.14,
+        "low_mid_250_600": -69.33,
+        "mid_600_2k": -76.78,
+        "upper_mid_2k_6k": -76.46,
+        "presence_6k_12k": -76.78,
+        "brilliance_12k_16k": -76.67,
+        "source_weld_12k_15_9k": -76.7,
+        "transition_15k_18_5k": -76.74,
+        "weld_delta_15k_18_5k": -0.05,
+        "alias_zone_16k_18k": -76.81,
+        "bwe_18k_21_5k": -76.83,
+        "air_21_5k_23k": -76.89,
+        "near_nyquist_23k_24k": -76.65
+      },
+      "bwe_fill": -76.83,
+      "air_wall": -0.16,
+      "hf_flatness_12k_21k": 0.23438,
+      "bwe_gain_variance_db": 7.74
+    },
+    {
+      "label": "post_pre_lufs",
+      "lufs": -14.0,
+      "rms_db": -15.6899995803833,
+      "peak_db": -3.3299999237060547,
+      "crest_factor_db": 12.359999656677246,
+      "spatial_ratio": 0.037,
+      "phase_corr_300hz_plus": 0.9936,
+      "multiband_phase_corr": {
+        "sub_20_80": 0.9999894998607749,
+        "low_mid_80_250": 0.9995525510211963,
+        "mid_250_300": 0.9449808176355222,
+        "lowmid_300_600": 0.9999038783653512,
+        "upper_mid_600_2k": 0.8770983504757967,
+        "presence_2k_6k": 0.9957557654198042,
+        "brilliance_6k_12k": 0.9347386339029088,
+        "air_12k_16k": 0.9491841929337893,
+        "bwe_16k_21k": 0.8508872208861618,
+        "nyquist_21k_24k": 0.8588366702425124
+      },
+      "bands_db": {
+        "sub_20_80": -43.79,
+        "bass_80_250": -59.52,
+        "low_mid_250_600": -70.71,
+        "mid_600_2k": -78.16,
+        "upper_mid_2k_6k": -77.85,
+        "presence_6k_12k": -78.16,
+        "brilliance_12k_16k": -78.05,
+        "source_weld_12k_15_9k": -78.08,
+        "transition_15k_18_5k": -78.12,
+        "weld_delta_15k_18_5k": -0.05,
+        "alias_zone_16k_18k": -78.19,
+        "bwe_18k_21_5k": -78.21,
+        "air_21_5k_23k": -78.27,
+        "near_nyquist_23k_24k": -78.03
+      },
+      "bwe_fill": -78.21,
+      "air_wall": -0.16,
+      "hf_flatness_12k_21k": 0.23438,
+      "bwe_gain_variance_db": 7.74
+    }
+  ],
+  "subsonic": {
+    "enabled": true,
+    "applied": false,
+    "bypass_reason": "sovereign_mode"
+  },
+  "mastering": {
+    "genre": "Standard Trance",
+    "track_name": "UNKNOWN",
+    "target_lufs": -9.0,
+    "ceiling_db": 0.0,
+    "method": "sovereign_breathe_v61",
+    "iterations": 5,
+    "limiter_enabled": false,
+    "limiter_threshold_db": 0.0,
+    "limiter_release_ms": 20.0,
+    "limiter_gain_reduction_db": 0.0,
+    "hard_clip_enabled": true,
+    "hard_clip_threshold_db": 0.0,
+    "hard_clip_gain_reduction_db": 1.256,
+    "pre_master_crest_guard": {
+      "enabled": false,
+      "target_db": -2.0,
+      "release_ms": 80.0,
+      "applied": false,
+      "pre_guard_true_peak_db": null,
+      "post_guard_true_peak_db": null,
+      "safety_trim_db": 0.0
+    },
+    "pre_limiter_lufs": -13.96,
+    "post_limiter_lufs": -9.01,
+    "pre_export_lufs": -9.01,
+    "pre_export_true_peak_db": 0.12,
+    "pre_export_sample_peak_db": 0.0,
+    "final_lufs": -9.01,
+    "final_true_peak_db": 0.12,
+    "final_sample_peak_db": 0.0,
+    "confidence_score": 98.57,
+    "safety_trim_applied": false,
+    "safety_trim_db": 0.0,
+    "export_safety_trim": {
+      "enabled": false,
+      "target_true_peak_db": -0.7,
+      "applied": false,
+      "trim_db": 0.0,
+      "reason": "decoded_ogg_true_peak_headroom"
+    },
+    "true_peak_margin_db": -0.119,
+    "converged": false,
+    "loudness_converged_pre_export": true,
+    "delivery_converged_final": false,
+    "last_lufs_error_db": 0.01,
+    "final_lufs_error_db": 0.01,
+    "multiband_limiter": {
+      "enabled": false,
+      "reason": "sovereign_mode"
+    }
+  },
+  "spatial_and_phase_matrix": {
+    "sub_20_80": {
+      "spatial_ratio_side_mid": 0.0019,
+      "phase_correlation": 1.0,
+      "status": "MONO_COMPATIBLE"
+    },
+    "low_mid_80_250": {
+      "spatial_ratio_side_mid": 0.0097,
+      "phase_correlation": 0.9998,
+      "status": "MONO_COMPATIBLE"
+    },
+    "mid_250_300": {
+      "spatial_ratio_side_mid": 0.1205,
+      "phase_correlation": 0.9715,
+      "status": "MONO_COMPATIBLE"
+    },
+    "lowmid_300_600": {
+      "spatial_ratio_side_mid": 0.0138,
+      "phase_correlation": 0.9999,
+      "status": "MONO_COMPATIBLE"
+    },
+    "upper_mid_600_2k": {
+      "spatial_ratio_side_mid": 0.2602,
+      "phase_correlation": 0.8794,
+      "status": "MONO_COMPATIBLE"
+    },
+    "presence_2k_6k": {
+      "spatial_ratio_side_mid": 0.5413,
+      "phase_correlation": 0.9543,
+      "status": "MONO_COMPATIBLE"
+    },
+    "brilliance_6k_12k": {
+      "spatial_ratio_side_mid": 1.0289,
+      "phase_correlation": -0.0286,
+      "status": "PHASE_INVERTED"
+    },
+    "air_12k_16k": {
+      "spatial_ratio_side_mid": 0.7493,
+      "phase_correlation": 0.2809,
+      "status": "WIDE"
+    },
+    "bwe_16k_21k": {
+      "spatial_ratio_side_mid": 0.6233,
+      "phase_correlation": 0.4405,
+      "status": "MONO_COMPATIBLE"
+    },
+    "nyquist_21k_24k": {
+      "spatial_ratio_side_mid": 0.1714,
+      "phase_correlation": 0.943,
+      "status": "MONO_COMPATIBLE"
+    }
+  },
+  "narrowband_spectral_headroom_audit": {
+    "500_1000_hz": {
+      "energy_db": -70.9,
+      "ref_target_db": -49.84,
+      "delta_db": -21.06,
+      "status": "SCOOPED"
+    },
+    "1000_1500_hz": {
+      "energy_db": -73.7,
+      "ref_target_db": -52.68,
+      "delta_db": -21.02,
+      "status": "SCOOPED"
+    },
+    "1500_2000_hz": {
+      "energy_db": -73.59,
+      "ref_target_db": -54.55,
+      "delta_db": -19.04,
+      "status": "SCOOPED"
+    },
+    "2000_2500_hz": {
+      "energy_db": -71.2,
+      "ref_target_db": -57.71,
+      "delta_db": -13.49,
+      "status": "SCOOPED"
+    },
+    "2500_3000_hz": {
+      "energy_db": -52.82,
+      "ref_target_db": -58.92,
+      "delta_db": 6.1,
+      "status": "HOT_HEADROOM_EATER"
+    },
+    "3000_3500_hz": {
+      "energy_db": -52.96,
+      "ref_target_db": -60.54,
+      "delta_db": 7.58,
+      "status": "HOT_HEADROOM_EATER"
+    },
+    "3500_4000_hz": {
+      "energy_db": -72.78,
+      "ref_target_db": -61.68,
+      "delta_db": -11.1,
+      "status": "SCOOPED"
+    },
+    "4000_5000_hz": {
+      "energy_db": -74.72,
+      "ref_target_db": -62.61,
+      "delta_db": -12.11,
+      "status": "SCOOPED"
+    },
+    "5000_6000_hz": {
+      "energy_db": -74.58,
+      "ref_target_db": -63.95,
+      "delta_db": -10.63,
+      "status": "SCOOPED"
+    },
+    "6000_8000_hz": {
+      "energy_db": -76.23,
+      "ref_target_db": -65.52,
+      "delta_db": -10.71,
+      "status": "SCOOPED"
+    },
+    "8000_10000_hz": {
+      "energy_db": -81.39,
+      "ref_target_db": -66.84,
+      "delta_db": -14.55,
+      "status": "SCOOPED"
+    },
+    "10000_12000_hz": {
+      "energy_db": -79.52,
+      "ref_target_db": -68.53,
+      "delta_db": -10.99,
+      "status": "SCOOPED"
+    },
+    "12000_14000_hz": {
+      "energy_db": -76.17,
+      "ref_target_db": -72.1,
+      "delta_db": -4.07,
+      "status": "SCOOPED"
+    },
+    "14000_16000_hz": {
+      "energy_db": -80.25,
+      "ref_target_db": -75.59,
+      "delta_db": -4.66,
+      "status": "SCOOPED"
+    },
+    "16000_18000_hz": {
+      "energy_db": -84.28,
+      "ref_target_db": -79.19,
+      "delta_db": -5.09,
+      "status": "SCOOPED"
+    },
+    "18000_21500_hz": {
+      "energy_db": -91.23,
+      "ref_target_db": -84.05,
+      "delta_db": -7.18,
+      "status": "SCOOPED"
+    },
+    "21500_23900_hz": {
+      "energy_db": -113.86,
+      "ref_target_db": -100.79,
+      "delta_db": -13.07,
+      "status": "SCOOPED"
+    }
+  },
+  "musical_clean": {
+    "enabled": true,
+    "sovereign_breathe_active": true,
+    "hpss_margin": 1.0,
+    "wow_flutter_drift_samples": 59.18582828987488,
+    "needle_gate_threshold": 0.0,
+    "cliff_frequency_hz": 12000.0,
+    "dynamic_harshness": {
+      "enabled": false
+    },
+    "hpss_harmonic_haas": {
+      "enabled": false
+    },
+    "post_haas_side_lift": {
+      "enabled": false
+    },
+    "final_left_haas_mono150": {
+      "enabled": false
+    },
+    "master_hf_texture_mod": {
+      "enabled": false
+    },
+    "kick_enhancement": {
+      "enabled": false
+    },
+    "edm_ms_side_lift": {
+      "enabled": false
+    },
+    "spectral_tilt": {
+      "enabled": false
+    }
+  },
+  "hf_decor": {
+    "enabled": false
+  },
+  "loudness_range_lu": 0.35,
+  "lufs": -9.09,
+  "true_peak_db": 0.12,
+  "sample_peak_db": 0.10000000149011612,
+  "rms_db": -10.319999694824219,
+  "crest_factor_db": 10.420000076293945,
+  "crest_delta_db": -1.61,
+  "sub_bass_ratio": 15.39,
+  "spatial_ratio": 0.136,
+  "phase_corr_300hz_plus": 0.8981,
+  "multiband_phase_corr": {
+    "sub_20_80": 0.9999999580718612,
+    "low_mid_80_250": 0.9998326318191929,
+    "mid_250_300": 0.9714712262935042,
+    "lowmid_300_600": 0.9999040334828032,
+    "upper_mid_600_2k": 0.879409713353584,
+    "presence_2k_6k": 0.9543304555462212,
+    "brilliance_6k_12k": -0.02864192321982989,
+    "air_12k_16k": 0.28093719606005163,
+    "bwe_16k_21k": 0.4404628227678627,
+    "nyquist_21k_24k": 0.9430100646566633
+  },
+  "multiband_spatial": {
+    "sub_20_80": 0.0019337748357516646,
+    "low_mid_80_250": 0.009743105532566769,
+    "mid_250_300": 0.12048659966850489,
+    "lowmid_300_600": 0.013813975583275014,
+    "upper_mid_600_2k": 0.2601720521634834,
+    "presence_2k_6k": 0.5412932633043778,
+    "brilliance_6k_12k": 1.028921683328122,
+    "air_12k_16k": 0.7492526711319617,
+    "bwe_16k_21k": 0.6232528511123052,
+    "nyquist_21k_24k": 0.1713651775002253
+  },
+  "bands_db": {
+    "sub_20_80": -38.08,
+    "bass_80_250": -53.47,
+    "low_mid_250_600": -64.06,
+    "mid_600_2k": -73.17,
+    "upper_mid_2k_6k": -74.05,
+    "presence_6k_12k": -80.08,
+    "brilliance_12k_16k": -79.77,
+    "source_weld_12k_15_9k": -79.72,
+    "transition_15k_18_5k": -84.57,
+    "weld_delta_15k_18_5k": -4.85,
+    "alias_zone_16k_18k": -84.85,
+    "bwe_18k_21_5k": -92.71,
+    "air_21_5k_23k": -114.19,
+    "near_nyquist_23k_24k": -117.38
+  },
+  "air_wall": -12.93,
+  "bwe_weld_delta_db": -4.85,
+  "slopes": {
+    "1k_to_10k_db": -12.55,
+    "6k_to_14k_db": -3.43
+  },
+  "hf_flatness_12k_21k": 0.38565,
+  "air_band_texture": {
+    "enabled": true,
+    "stft_n": 4096,
+    "hop_samples": 1024,
+    "analysis_start_s": 5.013,
+    "analysis_end_s": 84.672,
+    "section_edges_s": [
+      5.013,
+      24.928,
+      44.843,
+      64.757,
+      84.672
+    ],
+    "bands": {
+      "source_12k_15_9k": {
+        "mean_db": -68.51,
+        "std_db": 1.98,
+        "p90_p10_db": 5.28,
+        "p95_abs_frame_delta_db": 2.61,
+        "max_abs_frame_delta_db": 4.22,
+        "max_abs_1s_step_db": 3.97,
+        "max_1s_step_time_s": 35.01,
+        "section_quartile_mean_db": [
+          -68.87,
+          -68.9,
+          -68.12,
+          -68.15
+        ]
+      },
+      "transition_15k_18_5k": {
+        "mean_db": -74.53,
+        "std_db": 1.21,
+        "p90_p10_db": 3.08,
+        "p95_abs_frame_delta_db": 1.34,
+        "max_abs_frame_delta_db": 2.52,
+        "max_abs_1s_step_db": 2.83,
+        "max_1s_step_time_s": 33.15,
+        "section_quartile_mean_db": [
+          -74.77,
+          -74.66,
+          -74.36,
+          -74.33
+        ]
+      },
+      "bwe_18k_21_5k": {
+        "mean_db": -81.91,
+        "std_db": 1.5,
+        "p90_p10_db": 3.86,
+        "p95_abs_frame_delta_db": 1.62,
+        "max_abs_frame_delta_db": 3.09,
+        "max_abs_1s_step_db": 3.49,
+        "max_1s_step_time_s": 33.13,
+        "section_quartile_mean_db": [
+          -82.2,
+          -81.99,
+          -81.83,
+          -81.64
+        ]
+      }
+    }
+  },
+  "nyquist_db": -117.38,
+  "xray": {
+    "bpm": 138.0,
+    "key": "A",
+    "root_hz": 55.0,
+    "crest": 3.99,
+    "tape_floor": -94.0,
+    "shelf_gain": -6.0,
+    "spatial_ratio": 0.4,
+    "hpss_margin": 1.25,
+    "trough_freq": 6340.0,
+    "donor_slope": 1.57,
+    "raw_5_8k_db": -78.4,
+    "raw_8_12k_db": -78.26
+  },
+  "xray_profiles": {
+    "full_track": {
+      "source": "full_track_pre_window",
+      "bpm": 138.0,
+      "key": "A",
+      "root_hz": 55.0,
+      "crest": 3.99,
+      "tape_floor": -94.0,
+      "shelf_gain": -6.0,
+      "spatial_ratio": 0.4,
+      "hpss_margin": 1.25,
+      "trough_freq": 6340.0,
+      "donor_slope": 1.57,
+      "raw_5_8k_db": -78.4,
+      "raw_8_12k_db": -78.26,
+      "log_lines": 12
+    },
+    "post_window": null,
+    "active_for_diagnostics": "full_track_pre_window",
+    "active_for_beat_duration": "full_track_pre_window"
+  },
+  "exciter": {
+    "bwe_gain_db": -6.0,
+    "gain_floor_db": -50.0,
+    "gain_cap_db": 10.5,
+    "match_percentile": 95.0,
+    "ref_match_db": 0.0,
+    "raw_match_db": 0.0,
+    "env_gate_exponent": 2.0,
+    "noise_floor": 0.02,
+    "noise_cap": 0.05,
+    "noise_slope_divisor": 180.0,
+    "air_shelf_freq_hz": 16000.0,
+    "air_shelf_gain_db": 0.0,
+    "donor_band_energy_db": -120.0,
+    "generated_harmonic_energy_db": -6.05,
+    "generated_noise_energy_db": -120.0,
+    "force_hf_injection": false,
+    "hf_injection_triggered": false,
+    "intro_leveler": {
+      "enabled": false,
+      "intro_window_sec": 90.0,
+      "intro_db": -120.0,
+      "body_db": -120.0,
+      "delta_db": 0.0,
+      "applied_gain_db": 0.0,
+      "env_delta_db": 0.0
+    },
+    "donor_preemphasis_cap_db": 0.0,
+    "raw_highs_peak_db": 0.0,
+    "raw_highs_95_db": 0.0,
+    "raw_highs_rms_db": 0.0,
+    "raw_highs_active_ratio": 0.0,
+    "raw_highs_transient_smoothing": {
+      "enabled": false
+    },
+    "raw_highs_peak_guard": {
+      "enabled": false
+    },
+    "air_crest_clamp": {
+      "enabled": false
+    },
+    "bwe_weld": {
+      "enabled": false
+    },
+    "bwe_weld_after_gain_match": false,
+    "donor_band_hz": [
+      8000.0,
+      12000.0
+    ],
+    "generation_highpass_hz": 15.0,
+    "air_antialias_hz": 22000,
+    "noise_ratio": 0.0,
+    "harmonic_ratio": 1.0,
+    "spatial_expansion": 1.0,
+    "bpm_sync_release_ms": 100.0,
+    "crossover_hz": 15200.0,
+    "crossover_type": "SovereignBreatheHarmonic",
+    "source_band_hz": [
+      12000.0,
+      15200.0
+    ],
+    "bwe_band_hz": [
+      15200.0,
+      21000.0
+    ],
+    "sg_window_s": 0.2,
+    "bwe_compressor": {
+      "enabled": false
+    },
+    "centroid_blend": {
+      "enabled": false
+    },
+    "bwe_match_src_rms_db": -44.83,
+    "bwe_match_bwe_rms_db": -9.38,
+    "notch_fill": {
+      "enabled": true,
+      "method": "peaking_eq_final_muzzle",
+      "center_hz": 16000,
+      "gain_db": 2.5,
+      "q": 2.0
+    },
+    "bwe_hf_delta_db": -52.02,
+    "sovereign_polish_b": {
+      "enabled": true,
+      "cliff_frequency_hz": 12000.0,
+      "gain_offset_db": 32.52,
+      "cliff_reference_db": -39.3,
+      "noise_band_hz": [
+        12000.0,
+        22000.0
+      ],
+      "decay_lowpass_hz": 22000.0,
+      "gain_drift_depth_db": 1.2,
+      "envelope_source": "full_mix",
+      "envelope_parts": [],
+      "full_mix_floor_coeff": 0.7,
+      "continuity_bed": {
+        "enabled": false,
+        "floor": 0.02,
+        "drift_enabled": false,
+        "drift_depth": 0.0,
+        "floor_curve_min": 0.02,
+        "floor_curve_mean": 0.02,
+        "floor_curve_max": 0.02,
+        "pre_floor_mean": 1.0,
+        "pre_floor_below_floor_ratio": 0.0
+      },
+      "pre_master_bwe_18k_21_5k_rms_db": -59.69
+    }
+  },
+  "parallel_saturation": {
+    "enabled": false
+  },
+  "noise_floor": {
+    "enabled": false,
+    "sovereign_noise_floor": false,
+    "decoupled_noise_rms": 0.0
+  },
+  "sub_anchor": {
+    "enabled": true,
+    "sovereign_mode": true
+  },
+  "haas_delay": {
+    "enabled": true,
+    "sovereign_mode": true
+  },
+  "time_stretch": {
+    "enabled": false
+  },
+  "pitch_shift": {
+    "enabled": true,
+    "cents": 30,
+    "semitones": 0.3
+  },
+  "adaptive": {
+    "enabled": false
+  },
+  "mvsep_stem_separation": {
+    "enabled": false,
+    "reason": "mvsep_disabled_in_pipeline",
+    "sovereign_envelope_control": true,
+    "drumsep": {
+      "enabled": false,
+      "reason": "mvsep_disabled"
+    }
+  },
+  "delta_to_standard": {
+    "enabled": false
+  }
+}

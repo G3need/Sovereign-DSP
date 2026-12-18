@@ -1,0 +1,95 @@
+{
+  "enabled": true,
+  "label": "ogg",
+  "path": "./masters/02_MASTERS/V106_500h45__det_source_MB0015_s0_ws0.ogg",
+  "sample_rate": 48000,
+  "duration_seconds": 91.739,
+  "lufs": -9.02,
+  "true_peak_db": 0.25,
+  "sample_peak_db": 0.25,
+  "true_peak_margin_0db": -0.2529999911785126,
+  "sample_clip_count": 461,
+  "sample_near_minus_0_1dbfs_count": 663,
+  "codec_clip_free": true,
+  "phase_corr_300hz_plus": 0.8995,
+  "spatial_ratio": 0.135,
+  "hf_flatness_12k_21k": 0.12252,
+  "air_band_texture": {
+    "enabled": true,
+    "stft_n": 4096,
+    "hop_samples": 1024,
+    "analysis_start_s": 5.013,
+    "analysis_end_s": 84.672,
+    "section_edges_s": [
+      5.013,
+      24.928,
+      44.843,
+      64.757,
+      84.672
+    ],
+    "bands": {
+      "source_12k_15_9k": {
+        "mean_db": -68.9,
+        "std_db": 2.04,
+        "p90_p10_db": 5.46,
+        "p95_abs_frame_delta_db": 2.7,
+        "max_abs_frame_delta_db": 4.49,
+        "max_abs_1s_step_db": 4.01,
+        "max_1s_step_time_s": 35.01,
+        "section_quartile_mean_db": [
+          -69.28,
+          -69.31,
+          -68.49,
+          -68.54
+        ]
+      },
+      "transition_15k_18_5k": {
+        "mean_db": -75.12,
+        "std_db": 1.2,
+        "p90_p10_db": 3.06,
+        "p95_abs_frame_delta_db": 1.33,
+        "max_abs_frame_delta_db": 2.48,
+        "max_abs_1s_step_db": 2.82,
+        "max_1s_step_time_s": 33.15,
+        "section_quartile_mean_db": [
+          -75.36,
+          -75.26,
+          -74.95,
+          -74.91
+        ]
+      },
+      "bwe_18k_21_5k": {
+        "mean_db": -84.68,
+        "std_db": 2.13,
+        "p90_p10_db": 5.58,
+        "p95_abs_frame_delta_db": 2.46,
+        "max_abs_frame_delta_db": 4.91,
+        "max_abs_1s_step_db": 4.48,
+        "max_1s_step_time_s": 33.13,
+        "section_quartile_mean_db": [
+          -85.09,
+          -84.78,
+          -84.52,
+          -84.31
+        ]
+      }
+    }
+  },
+  "bands_db": {
+    "sub_20_80": -38.01,
+    "bass_80_250": -53.55,
+    "low_mid_250_600": -64.25,
+    "mid_600_2k": -73.42,
+    "upper_mid_2k_6k": -74.39,
+    "presence_6k_12k": -80.35,
+    "brilliance_12k_16k": -80.33,
+    "source_weld_12k_15_9k": -80.27,
+    "transition_15k_18_5k": -85.11,
+    "weld_delta_15k_18_5k": -4.85,
+    "alias_zone_16k_18k": -85.39,
+    "bwe_18k_21_5k": -103.76,
+    "air_21_5k_23k": -120.0,
+    "near_nyquist_23k_24k": -120.0
+  },
+  "bwe_weld_delta_db": -4.85
+}

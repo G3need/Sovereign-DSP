@@ -1,0 +1,11 @@
+ [+] X-Ray | Generating full-track Purified Analysis Clone...
+
+ [X-RAY DIAGNOSTIC REPORT | V106.500h45 _det_source: Precision Final Alignment (Target LUFS Lock + True Peak Safety Guard + Golden Reference Parity) | full-track]
+  | Key: A (55.00 Hz) | BPM: 126.05
+  | True Crest Factor: 3.99 -> Crest-Derived HPSS Margin: 1.25
+  | Native Spatial Ratio: 0.40x (Side/Mid)
+  | Targeted Pink Noise Match -> Global Master Shelf: +-6.00 dB
+  | Autonomic Trough Detected at 6340 Hz -> Pre-Emphasis: +1.57 dB
+
+  | Fade-out: begins at 86.0s (track=90.0s)
+
